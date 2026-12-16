@@ -618,6 +618,7 @@ jobs:
       # 不等就派发验收，docker 形态会拿到 C（pull 失败）并白烧一次 C 类处置（v0.2.6 实测踩到：
       # Release 20:54 转正、验收 20:57 开跑，镜像还在构建，docker 全红并开了 issue）。
       - name: Wait for container image
+        if: env.FORK_BUILD != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -659,7 +660,7 @@ jobs:
       # （5 个验收 job 全 skipped，triage 也因 `ok != true` 不做任何处置）。
       # 判定口径与上面的 npm dist-tag、下面的 Release 转正保持一致。
       - name: Dispatch release-smoke
-        if: ${{ !contains(github.ref, '-') }}
+        if: ${{ !contains(github.ref, '-') && github.repository == 'magicapple123/workbuddy-shift' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
