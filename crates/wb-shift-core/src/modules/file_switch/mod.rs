@@ -284,10 +284,6 @@ pub(super) fn account_label(ctx: &FileSwitchContext, uid: &str) -> Value {
         .map(account::account_display_name).map(Value::String).unwrap_or(Value::Null)
 }
 
-pub(super) fn read_json(path: &Path) -> Option<Value> {
-    std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok())
-}
-
 pub(super) fn read_history(store_root: &Path) -> Vec<Value> {
     let Ok(text) = std::fs::read_to_string(store_root.join(STATE_FILE)) else { return Vec::new(); };
     let Ok(value) = serde_json::from_str::<Value>(&text) else { return Vec::new(); };
