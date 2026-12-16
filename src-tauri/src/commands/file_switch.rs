@@ -1,6 +1,6 @@
-//! 切号包含切换文件：状态 / 配置 / 立即保存快照。
+//! 切号包含切换文件：状态 / 配置 / 立即移入隔离区 / 手动清理过期备份。
 //!
-//! 只做参数解析；路径规范化、快照、冲突备份与切号钩子都在
+//! 只做参数解析；路径布局、移动隔离、备份与清理都在
 //! `wb_shift_core::modules::file_switch`。
 
 use serde_json::Value;
@@ -38,7 +38,10 @@ pub async fn save_file_switch_config(
                             return None;
                         }
                         let enabled = item.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-                        Some(FileSwitchPath { path, enabled })
+                        let backup_on_switch = item.get("backupOnSwitch").and_then(Value::as_bool).unwrap_or(false);
+                        let backup_retention_days = item.get("backupRetentionDays")
+                            .and_then(Value::as_u64).map(|v| v.min(u32::MAX as u64) as u32).unwrap_or(30);
+                        Some(FileSwitchPath { path, enabled, backup_on_switch, backup_retention_days })
                     })
                     .collect(),
                 None => current.paths,
@@ -50,6 +53,8 @@ pub async fn save_file_switch_config(
             "paths": saved.paths.iter().map(|item| serde_json::json!({
                 "path": item.path,
                 "enabled": item.enabled,
+                "backupOnSwitch": item.backup_on_switch,
+                "backupRetentionDays": item.backup_retention_days,
             })).collect::<Vec<_>>(),
         }))
         .map_err(|error| error.to_string())
@@ -67,6 +72,16 @@ pub async fn save_file_switch_snapshot_now(uid: Option<String>) -> Result<Value,
             .filter(|value| !value.is_empty())
             .unwrap_or_else(current_uid);
         file_switch::capture_now(&FileSwitchContext::production(), &uid)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// POST /api/file-switch/cleanup —— 手动清理过期备份（按每行保留天数）。
+#[tauri::command]
+pub async fn cleanup_file_switch_backups() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        file_switch::cleanup_backups_now(&FileSwitchContext::production())
     })
     .await
     .map_err(|error| error.to_string())

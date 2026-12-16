@@ -1,5 +1,6 @@
-//! 文件切换口径测试：全部在工作区 `.workbuddy_temp/test-fixtures` 下造数。
+//! 移动隔离口径测试：全部在工作区 `.workbuddy_temp/test-fixtures` 下造数。
 
+use super::apply::cleanup_backups_now;
 use super::*;
 use serde_json::json;
 
@@ -10,10 +11,8 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new(name: &str, enabled: bool) -> Self {
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..");
+    fn new(name: &str) -> Self {
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         let base = workspace
             .join(".workbuddy_temp")
             .join("test-fixtures")
@@ -21,43 +20,39 @@ impl Fixture {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).expect("建 fixture 根");
         let store = base.join(".workbuddy-shift");
+        let home = base.join("home");
         std::fs::create_dir_all(&store).expect("建 store");
-        let live = base.join("app-config.json");
-        std::fs::write(&live, "init").expect("建 live 文件");
+        std::fs::create_dir_all(&home).expect("建 home");
+        let live = base.join("app");
+        std::fs::create_dir_all(&live).expect("建 live 目录");
+        std::fs::write(live.join("app-config.json"), "A-config").expect("建 live 文件");
         let ctx = FileSwitchContext {
             accounts: vec![
                 json!({ "id": "a1", "uid": "uid-a", "email": "a@example.com", "variant": "cn" }),
                 json!({ "id": "b1", "uid": "uid-b", "email": "b@example.com", "variant": "cn" }),
             ],
             store_root: store,
+            home,
         };
-        let config = FileSwitchConfig {
-            enabled,
-            paths: vec![FileSwitchPath {
-                path: live.to_string_lossy().to_string(),
-                enabled: true,
-            }],
-        };
-        save_config(&ctx.store_root, &config).expect("保存配置");
         Self { base, ctx, live }
     }
 
-    fn write_live(&self, text: &str) {
-        std::fs::write(&self.live, text).expect("写 live 文件");
+    fn set_config(&self, backup: bool, retention: u32) {
+        let config = FileSwitchConfig {
+            enabled: true,
+            paths: vec![FileSwitchPath {
+                path: self.live.to_string_lossy().to_string(),
+                enabled: true,
+                backup_on_switch: backup,
+                backup_retention_days: retention,
+            }],
+        };
+        save_config(&self.ctx.store_root, &config).expect("保存配置");
     }
 
-    fn read_live(&self) -> Option<String> {
-        std::fs::read_to_string(&self.live).ok()
-    }
-
-    fn snapshot(&self, uid: &str) -> PathBuf {
-        let normalized = normalize_path(&self.live.to_string_lossy(), &self.ctx.store_root)
-            .expect("规范化路径");
-        self.ctx
-            .backup_root()
-            .join(uid)
-            .join(path_hash(&normalized))
-            .join("current.bin")
+    fn isolated(&self, uid: &str) -> PathBuf {
+        let layout = path_layout(&self.live.to_string_lossy()).unwrap();
+        self.ctx.isolation_root().join(uid).join(layout)
     }
 }
 
@@ -68,177 +63,165 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn config_roundtrip_and_defaults() {
-    let fixture = Fixture::new("config", false);
+fn path_layout_keeps_structure_and_rejects_traversal() {
+    let unix = path_layout("/home/me/.workbuddy/app").unwrap();
+    assert_eq!(unix, "home/me/.workbuddy/app");
+    assert!(path_layout("relative/path").is_err());
+    assert!(path_layout("/home/me/../evil").is_err());
+    if cfg!(windows) {
+        assert_eq!(path_layout(r"C:\Users\me\.workbuddy\app").unwrap(), "C/Users/me/.workbuddy/app");
+        assert_eq!(path_layout(r"\\server\share\dir").unwrap(), "server/share/dir");
+    }
+}
+
+#[test]
+fn config_roundtrip_with_new_fields() {
+    let fixture = Fixture::new("config");
+    fixture.set_config(true, 7);
+    let loaded = load_config(&fixture.ctx.store_root);
+    assert!(loaded.enabled);
+    assert_eq!(loaded.paths.len(), 1);
+    assert!(loaded.paths[0].backup_on_switch);
+    assert_eq!(loaded.paths[0].backup_retention_days, 7);
+    assert_eq!(load_config(&fixture.ctx.store_root), loaded);
+}
+
+#[test]
+fn defaults_retention_30_and_backup_off() {
+    let fixture = Fixture::new("defaults");
     let loaded = load_config(&fixture.ctx.store_root);
     assert!(!loaded.enabled);
-    assert_eq!(loaded.paths.len(), 1);
-    assert_eq!(loaded.paths[0].path, fixture.live.to_string_lossy());
-    assert!(loaded.paths[0].enabled);
-
-    let next = FileSwitchConfig {
-        enabled: true,
-        paths: vec![
-            FileSwitchPath { path: String::new(), enabled: true },
-            FileSwitchPath { path: "/tmp/a.json".to_string(), enabled: false },
-        ],
-    };
-    let saved = save_config(&fixture.ctx.store_root, &next).expect("保存");
-    assert_eq!(saved.paths.len(), 1, "空路径必须被丢弃");
-    assert_eq!(load_config(&fixture.ctx.store_root), saved);
+    let path = FileSwitchPath::new(fixture.live.to_string_lossy().to_string());
+    assert!(!path.backup_on_switch);
+    assert_eq!(path.backup_retention_days, 30);
 }
 
 #[test]
-fn normalize_path_rejects_relative_and_store() {
-    let fixture = Fixture::new("normalize", false);
-    assert!(normalize_path("  ", &fixture.ctx.store_root).is_err());
-    assert!(normalize_path("relative.json", &fixture.ctx.store_root).is_err());
-    let inside = fixture.ctx.store_root.join("backups").join("x.json");
-    assert!(normalize_path(&inside.to_string_lossy(), &fixture.ctx.store_root).is_err());
-    let normalized = normalize_path(&fixture.live.to_string_lossy(), &fixture.ctx.store_root)
-        .expect("绝对路径应通过");
-    assert_eq!(path_hash(&normalized).len(), 64);
-    assert_eq!(
-        path_hash(&normalized),
-        path_hash(&normalized),
-        "hash 必须稳定"
-    );
+fn normalize_rejects_self_and_isolation() {
+    let fixture = Fixture::new("normalize");
+    assert!(normalize_path("  ", &fixture.ctx).is_err());
+    assert!(normalize_path("relative.json", &fixture.ctx).is_err());
+    let store_child = fixture.ctx.store_root.join("backups").join("x");
+    assert!(normalize_path(&store_child.to_string_lossy(), &fixture.ctx).is_err());
+    let iso_child = fixture.ctx.isolation_root().join("uid-a").join("x");
+    assert!(normalize_path(&iso_child.to_string_lossy(), &fixture.ctx).is_err());
+    assert!(normalize_path(&fixture.live.to_string_lossy(), &fixture.ctx).is_ok());
 }
 
 #[test]
-fn capture_then_switch_restores_target_snapshot() {
-    let fixture = Fixture::new("roundtrip", true);
-    fixture.write_live("A");
-    let first = capture_now(&fixture.ctx, "uid-a");
-    assert_eq!(first["status"], "synced");
-    assert_eq!(std::fs::read(fixture.snapshot("uid-a")).unwrap().as_slice(), b"A");
+fn switch_moves_out_source_and_restores_target() {
+    let fixture = Fixture::new("roundtrip");
+    fixture.set_config(false, 30);
 
-    fixture.write_live("B");
-    let second = capture_now(&fixture.ctx, "uid-b");
-    assert_eq!(second["status"], "synced");
-    assert_eq!(std::fs::read(fixture.snapshot("uid-b")).unwrap().as_slice(), b"B");
+    // 账号 A：先手动移入隔离区
+    let manual = capture_now(&fixture.ctx, "uid-a");
+    assert_eq!(manual["status"], "synced");
+    assert!(fixture.isolated("uid-a").join("app-config.json").is_file());
+    assert!(!fixture.live.join("app-config.json").exists());
 
-    // 切到 B：先保存 A 现场 X，再把 B 的快照 B 写回 live。
-    fixture.write_live("X");
+    // 账号 B 的内容放到原路径，再移入 B 的隔离区
+    std::fs::write(fixture.live.join("app-config.json"), "B-config").unwrap();
+    capture_now(&fixture.ctx, "uid-b");
+    assert!(fixture.isolated("uid-b").join("app-config.json").is_file());
+
+    // 从 A 切到 B：B 的内容移回原路径
     let switched = switch_on_switch(&fixture.ctx, "uid-a", "uid-b", true);
     assert_eq!(switched["status"], "synced");
-    assert_eq!(fixture.read_live().as_deref(), Some("B"));
-    assert_eq!(std::fs::read(fixture.snapshot("uid-a")).unwrap().as_slice(), b"X");
-
-    // 切回 A：B 现场就是 B（一致），恢复 A 的快照 X。
-    let back = switch_on_switch(&fixture.ctx, "uid-b", "uid-a", true);
-    assert_eq!(back["status"], "synced");
-    assert_eq!(fixture.read_live().as_deref(), Some("X"));
-    assert!(
-        read_history(&fixture.ctx.store_root).len() >= 4,
-        "每次执行都留痕"
-    );
+    assert_eq!(std::fs::read_to_string(fixture.live.join("app-config.json")).unwrap(), "B-config");
+    assert!(!fixture.isolated("uid-b").join("app-config.json").exists());
 }
 
 #[test]
-fn target_without_snapshot_deletes_live_after_backup() {
-    let fixture = Fixture::new("no-snapshot", true);
-    fixture.write_live("A");
+fn switching_to_unknown_account_leaves_path_empty() {
+    let fixture = Fixture::new("unknown-account");
+    fixture.set_config(false, 30);
     capture_now(&fixture.ctx, "uid-a");
-    fixture.write_live("当前现场");
+    assert!(!fixture.live.join("app-config.json").exists());
 
+    // uid-b 从没用过：隔离区没有内容 → 原路径保持空，不删不报错
+    let switched = switch_on_switch(&fixture.ctx, "uid-a", "uid-b", true);
+    assert_eq!(switched["status"], "skipped");
+    assert!(!fixture.live.join("app-config.json").exists());
+    assert!(fixture.isolated("uid-a").join("app-config.json").is_file());
+}
+
+#[test]
+fn backup_on_switch_creates_snapshot_with_layout() {
+    let fixture = Fixture::new("backup");
+    fixture.set_config(true, 30);
+    std::fs::write(fixture.live.join("app-config.json"), "A-live").unwrap();
     let switched = switch_on_switch(&fixture.ctx, "uid-a", "uid-b", true);
     assert_eq!(switched["status"], "synced");
-    let report = &switched["paths"][0]["restore"];
-    assert_eq!(report["status"], "removed");
-    assert!(!fixture.live.exists(), "目标无快照时删除文件");
-    let backup = PathBuf::from(report["backup"].as_str().unwrap());
-    assert_eq!(std::fs::read(backup.join(format!("{}.bin", path_hash(
-        &normalize_path(&fixture.live.to_string_lossy(), &fixture.ctx.store_root).unwrap()
-    )))).unwrap().as_slice(), b"当前现场");
+    let layout = path_layout(&fixture.live.to_string_lossy()).unwrap();
+    let uid_root = fixture.ctx.backup_root().join("uid-a");
+    let batch = std::fs::read_dir(&uid_root).unwrap().next().unwrap().unwrap();
+    let backup = batch.path().join(&layout).join("app-config.json");
+    assert_eq!(std::fs::read_to_string(backup).unwrap(), "A-live");
 }
 
 #[test]
-fn corrupt_snapshot_does_not_touch_live() {
-    let fixture = Fixture::new("corrupt", true);
-    fixture.write_live("A");
-    capture_now(&fixture.ctx, "uid-a");
-
-    let normalized = normalize_path(&fixture.live.to_string_lossy(), &fixture.ctx.store_root)
-        .expect("规范化");
-    let hash = path_hash(&normalized);
-    let b_dir = fixture.ctx.backup_root().join("uid-b").join(&hash);
-    std::fs::create_dir_all(&b_dir).expect("建 B 快照目录");
-    std::fs::write(b_dir.join("current.bin"), "损坏内容").expect("写快照");
-    std::fs::write(
-        b_dir.join("meta.json"),
-        serde_json::to_string(&json!({ "contentHash": "deadbeef" })).unwrap(),
-    )
-    .expect("写假清单");
-    fixture.write_live("保持不动");
-
-    let switched = switch_on_switch(&fixture.ctx, "uid-a", "uid-b", true);
-    let restore = &switched["paths"][0]["restore"];
-    assert_eq!(restore["status"], "failed");
-    assert_eq!(fixture.read_live().as_deref(), Some("保持不动"));
+fn cleanup_removes_expired_backups() {
+    let fixture = Fixture::new("cleanup");
+    fixture.set_config(true, 1);
+    let layout = path_layout(&fixture.live.to_string_lossy()).unwrap();
+    let uid_root = fixture.ctx.backup_root().join("uid-a");
+    let old = uid_root.join("20000101-000000").join(&layout);
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("app-config.json"), "old").unwrap();
+    let removed = cleanup_backups_now(&fixture.ctx);
+    assert_eq!(removed["status"], "ok");
+    assert!(removed["removed"].as_u64().unwrap() >= 1);
+    assert!(!uid_root.join("20000101-000000").exists());
 }
 
 #[test]
-fn history_keeps_previous_snapshot() {
-    let fixture = Fixture::new("history", true);
-    fixture.write_live("v1");
-    capture_now(&fixture.ctx, "uid-a");
-    fixture.write_live("v2");
-    capture_now(&fixture.ctx, "uid-a");
-
-    assert_eq!(std::fs::read(fixture.snapshot("uid-a")).unwrap().as_slice(), b"v2");
-    let normalized = normalize_path(&fixture.live.to_string_lossy(), &fixture.ctx.store_root)
-        .expect("规范化");
-    let history_dir = fixture
-        .ctx
-        .backup_root()
-        .join("uid-a")
-        .join(path_hash(&normalized))
-        .join("history");
-    let entries: Vec<_> = std::fs::read_dir(&history_dir)
-        .expect("history 目录应存在")
-        .flatten()
-        .collect();
-    assert!(!entries.is_empty(), "上一份快照必须被保留");
-    assert!(
-        entries.iter().any(|entry| {
-            entry.path().extension().and_then(|ext| ext.to_str()) == Some("bin")
-                && std::fs::read(entry.path()).map(|bytes| bytes.as_slice() == b"v1").unwrap_or(false)
-        }),
-        "history 里应能找到 v1"
-    );
+fn zero_retention_never_deletes() {
+    let fixture = Fixture::new("never-delete");
+    fixture.set_config(true, 0);
+    let layout = path_layout(&fixture.live.to_string_lossy()).unwrap();
+    let uid_root = fixture.ctx.backup_root().join("uid-a");
+    let old = uid_root.join("20000101-000000").join(&layout);
+    std::fs::create_dir_all(&old).unwrap();
+    let removed = cleanup_backups_now(&fixture.ctx);
+    assert_eq!(removed["removed"].as_u64().unwrap(), 0);
+    assert!(old.exists());
 }
 
 #[test]
-fn per_file_failure_does_not_block_other_files() {
-    let fixture = Fixture::new("partial", true);
+fn directory_moves_whole_tree() {
+    let fixture = Fixture::new("directory");
+    fixture.set_config(false, 30);
+    std::fs::create_dir_all(fixture.live.join("nested")).unwrap();
+    std::fs::write(fixture.live.join("nested").join("deep.json"), "deep").unwrap();
+    capture_now(&fixture.ctx, "uid-a");
+    assert!(fixture.isolated("uid-a").join("nested").join("deep.json").is_file());
+    assert!(!fixture.live.join("nested").exists());
+}
+
+#[test]
+fn per_path_failure_does_not_block() {
+    let fixture = Fixture::new("partial");
+    fixture.set_config(false, 30);
     let missing = fixture.base.join("不存在的文件.json");
     let mut config = load_config(&fixture.ctx.store_root);
-    config.paths.push(FileSwitchPath {
-        path: missing.to_string_lossy().to_string(),
-        enabled: true,
-    });
-    save_config(&fixture.ctx.store_root, &config).expect("保存");
-    fixture.write_live("A");
-    capture_now(&fixture.ctx, "uid-a");
-    fixture.write_live("ok");
+    config.paths.push(FileSwitchPath::new(missing.to_string_lossy().to_string()));
+    save_config(&fixture.ctx.store_root, &config).unwrap();
+    // 为 B 准备内容
+    std::fs::write(fixture.live.join("app-config.json"), "B").unwrap();
     capture_now(&fixture.ctx, "uid-b");
-    fixture.write_live("restore-me");
-
+    // A 的原路径为空，切 A→B 仍应把 B 的内容移回
     let switched = switch_on_switch(&fixture.ctx, "uid-a", "uid-b", true);
-    let reports = switched["paths"].as_array().expect("报告数组");
+    let reports = switched["paths"].as_array().unwrap();
     assert_eq!(reports.len(), 2);
-    let missing_report = reports
-        .iter()
-        .find(|item| item["path"].as_str() == Some(missing.to_string_lossy().as_ref()))
-        .expect("缺失文件的报告");
+    let missing_report = reports.iter()
+        .find(|item| item["path"].as_str() == Some(missing.to_string_lossy().as_ref())).unwrap();
     assert_eq!(missing_report["status"], "skipped");
-    assert_eq!(fixture.read_live().as_deref(), Some("ok"), "正常文件仍被还原");
+    assert_eq!(std::fs::read_to_string(fixture.live.join("app-config.json")).unwrap(), "B");
 }
 
 #[test]
 fn disabled_config_writes_no_history() {
-    let fixture = Fixture::new("disabled", false);
+    let fixture = Fixture::new("disabled");
     let result = switch_on_switch(&fixture.ctx, "uid-a", "uid-b", true);
     assert_eq!(result["status"], "disabled");
     assert!(read_history(&fixture.ctx.store_root).is_empty());

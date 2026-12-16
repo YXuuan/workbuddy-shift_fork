@@ -673,6 +673,8 @@ pub(crate) struct FileSwitchConfigRequest {
 pub(crate) struct FileSwitchPathRequest {
     pub(crate) path: String,
     pub(crate) enabled: Option<bool>,
+    pub(crate) backup_on_switch: Option<bool>,
+    pub(crate) backup_retention_days: Option<u32>,
 }
 
 /// `POST /api/file-switch/snapshot`（uid 缺省取当前登录账号）。

@@ -499,6 +499,7 @@ pub fn run() {
             commands::get_file_switch_status,
             commands::save_file_switch_config,
             commands::save_file_switch_snapshot_now,
+            commands::cleanup_file_switch_backups,
             commands::get_auto_rotate_config,
             commands::save_auto_rotate_config,
             commands::rotate_status,

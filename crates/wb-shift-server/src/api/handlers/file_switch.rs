@@ -45,6 +45,8 @@ pub(crate) async fn api_save_file_switch_config(
                         Some(FileSwitchPath {
                             path,
                             enabled: item.enabled.unwrap_or(true),
+                            backup_on_switch: item.backup_on_switch.unwrap_or(false),
+                            backup_retention_days: item.backup_retention_days.unwrap_or(30),
                         })
                     })
                     .collect(),
@@ -57,6 +59,8 @@ pub(crate) async fn api_save_file_switch_config(
             "paths": saved.paths.iter().map(|item| serde_json::json!({
                 "path": item.path,
                 "enabled": item.enabled,
+                "backupOnSwitch": item.backup_on_switch,
+                "backupRetentionDays": item.backup_retention_days,
             })).collect::<Vec<_>>(),
         }))
     })
@@ -83,6 +87,18 @@ pub(crate) async fn api_save_file_switch_snapshot(
             .filter(|value| !value.is_empty())
             .unwrap_or_else(current_uid);
         file_switch::capture_now(&FileSwitchContext::production(), &uid)
+    })
+    .await;
+    match result {
+        Ok(value) => json_ok(value),
+        Err(error) => json_err(error.to_string(), StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+/// POST /api/file-switch/cleanup —— 手动清理过期备份。
+pub(crate) async fn api_cleanup_file_switch_backups() -> Response {
+    let result = tokio::task::spawn_blocking(|| {
+        file_switch::cleanup_backups_now(&FileSwitchContext::production())
     })
     .await;
     match result {

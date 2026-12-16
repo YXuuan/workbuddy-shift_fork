@@ -257,7 +257,7 @@ jobs:
           # 关闭 updater 产物生成，只产出可安装的 NSIS / dmg / deb，跳过 .sig 校验与清单。
           # tag 发布保持原样（MANUAL_UNSIGNED=false），签名口径完全不变。
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ env.FORK_BUILD }}" = "true" ]; then
-            sed -i 's/"createUpdaterArtifacts": true/"createUpdaterArtifacts": false/' src-tauri/tauri.conf.json
+            python3 -c 'import json,pathlib; p=pathlib.Path("src-tauri/tauri.conf.json"); d=json.loads(p.read_text(encoding="utf-8")); d["bundle"]["createUpdaterArtifacts"]=False; p.write_text(json.dumps(d,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")'
             grep -n 'createUpdaterArtifacts' src-tauri/tauri.conf.json
             echo "MANUAL_UNSIGNED=true（手动试装：跳过 updater 签名）"
           fi
@@ -312,6 +312,28 @@ jobs:
             sh scripts/make-dmg.sh "$VER" "${{ matrix.update_arch }}" "$APP_MATCHES"
             cp "workbuddy-shift_${VER}_${{ matrix.update_arch }}.dmg" dist-bin/
           fi
+
+      # fork 无签名密钥：updater 步骤被跳过，但 Linux 的 deb/AppImage 恰好在那里收集。
+      # 这里为 fork 单独收集（不签名、不生成 manifest），保证 artifact 不为空。
+      - name: Collect Linux installers (fork, unsigned)
+        if: env.FORK_BUILD == 'true' && matrix.update_os == 'linux' && vars.PUBLISH_APP != 'false'
+        shell: bash
+        env:
+          UPDATE_ARCH: ${{ matrix.update_arch }}
+        run: |
+          BUNDLE_ROOT="target/${{ matrix.target }}/release/bundle"
+          LINUX_ROOT="$BUNDLE_ROOT"
+          APPIMAGE="$(find "$LINUX_ROOT/appimage" -maxdepth 1 -type f -name '*.AppImage' | sort)"
+          DEB="$(find "$LINUX_ROOT/deb" -maxdepth 1 -type f -name '*.deb' | sort)"
+          APPIMAGE_COUNT=$(printf '%s\n' "$APPIMAGE" | sed '/^$/d' | wc -l | tr -d ' ')
+          DEB_COUNT=$(printf '%s\n' "$DEB" | sed '/^$/d' | wc -l | tr -d ' ')
+          if [ "$APPIMAGE_COUNT" != 1 ] || [ "$DEB_COUNT" != 1 ]; then
+            echo "error: fork 产物收集期望 1 AppImage + 1 deb，实际 $APPIMAGE_COUNT / $DEB_COUNT" >&2
+            exit 1
+          fi
+          cp "$APPIMAGE" "dist-bin/workbuddy-shift-linux-${UPDATE_ARCH}.AppImage"
+          cp "$DEB" "dist-bin/workbuddy-shift-linux-${UPDATE_ARCH}.deb"
+          echo "fork Linux 安装包已收集（未签名）"
 
       - name: Generate updater manifest
         if: github.event_name != 'workflow_dispatch' && env.FORK_BUILD != 'true' && matrix.update_arch != '' && vars.PUBLISH_APP != 'false'

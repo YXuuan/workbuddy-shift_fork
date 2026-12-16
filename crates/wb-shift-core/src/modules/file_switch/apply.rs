@@ -1,16 +1,18 @@
-//! 执行：保存源账号快照 → 还原目标账号快照 → 留痕。
+//! 执行：移动隔离（切走移出 → 切回移回）+ 可选切换时备份 + 过期清理 + 留痕。
 //!
 //! 三条硬口径：
-//! - 按文件独立处理，任一文件失败不阻断切号，结论进报告；
-//! - 覆盖 / 删除前一定先备份现场到 `conflicts/`，备份失败则**零覆盖、零删除**；
-//! - 每次真正执行（配置开启）都写一条历史，自动 / 手动都留痕。
+//! - 按路径独立处理，任一失败不阻断切号，结论进报告；
+//! - 移动以整份文件 / 整个目录为单位；同盘 `rename`（毫秒级），跨盘「复制→校验→删源」；
+//! - 目标账号无隔离数据时原路径保持空，不删任何东西；`backupOnSwitch` 只影响切走前是否留备份。
 
 use super::*;
-use crate::modules::config::atomic_write_bytes;
 use serde_json::json;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-/// 切号钩子：**所有切号都执行**（用户确认口径）。`restart` 只影响提示文案，不影响执行。
+/// 切号钩子：**所有切号都执行**。`restart` 只影响提示文案，不影响执行。
+///
+/// 每个路径：若开启 backupOnSwitch 先备份当前内容；再把原路径移入源账号隔离区；
+/// 最后把目标账号隔离区的内容移回原路径（没有则保持空）。随后清理过期备份。
 pub fn switch_on_switch(
     ctx: &FileSwitchContext,
     source_uid: &str,
@@ -19,62 +21,65 @@ pub fn switch_on_switch(
 ) -> Value {
     let config = load_config(&ctx.store_root);
     if !config.enabled || config.paths.iter().all(|item| !item.enabled) {
-        return json!({ "status": "disabled", "reason": "切号文件切换未启用" });
+        return json!({ "status": "disabled", "reason": "切号文件隔离未启用" });
     }
     let source_uid = match validate_uid(source_uid) {
         Ok(uid) => uid,
-        Err(error) => return record(ctx, source_uid, target_uid, "skipped", Some(&error), vec![], restart),
+        Err(error) => return record(ctx, source_uid, target_uid, "skipped", Some(&error), vec![], restart, 0),
     };
     let target_uid = match validate_uid(target_uid) {
         Ok(uid) => uid,
-        Err(error) => return record(ctx, &source_uid, target_uid, "skipped", Some(&error), vec![], restart),
+        Err(error) => return record(ctx, &source_uid, target_uid, "skipped", Some(&error), vec![], restart, 0),
     };
     if source_uid == target_uid {
-        return record(
-            ctx,
-            &source_uid,
-            &target_uid,
-            "skipped",
-            Some("源账号与目标账号相同"),
-            vec![],
-            restart,
-        );
+        return record(ctx, &source_uid, &target_uid, "skipped",
+            Some("源账号与目标账号相同"), vec![], restart, 0);
     }
     let now = now_ms();
     let stamp = timestamp_id(now);
     let mut reports = Vec::new();
     for item in config.paths.iter().filter(|item| item.enabled) {
-        let normalized = match normalize_path(&item.path, &ctx.store_root) {
+        let normalized = match normalize_path(&item.path, ctx) {
             Ok(path) => path,
             Err(error) => {
                 reports.push(json!({
-                    "path": item.path,
-                    "status": "skipped",
-                    "reason": error,
-                    "capture": { "status": "skipped" },
-                    "restore": { "status": "skipped" },
+                    "path": item.path, "status": "skipped", "reason": error,
+                    "backupOnSwitch": item.backup_on_switch,
                 }));
                 continue;
             }
         };
-        let hash = path_hash(&normalized);
-        let capture = capture_one(ctx, &source_uid, &normalized, &hash, &stamp);
-        let restore = restore_one(ctx, &target_uid, &normalized, &hash, &stamp);
-        let status = combine_status(&capture, &restore);
+        let layout = match path_layout(&normalized) {
+            Ok(layout) => layout,
+            Err(error) => {
+                reports.push(json!({
+                    "path": item.path, "status": "skipped", "reason": error,
+                    "backupOnSwitch": item.backup_on_switch,
+                }));
+                continue;
+            }
+        };
+        let out = move_out(ctx, &source_uid, &normalized, &layout, item.backup_on_switch, &stamp);
+        let into = move_in(ctx, &target_uid, &normalized, &layout);
+        let status = combine_status(&out, &into);
         reports.push(json!({
             "path": item.path,
             "normalizedPath": normalized,
-            "hash": hash,
+            "layout": layout,
             "status": status,
-            "reason": first_reason(&capture, &restore),
-            "capture": capture,
-            "restore": restore,
+            "backupOnSwitch": item.backup_on_switch,
+            "backupRetentionDays": item.backup_retention_days,
+            "reason": first_reason(&out, &into),
+            "moveOut": out,
+            "moveIn": into,
         }));
     }
-    record(ctx, &source_uid, &target_uid, overall_status(&reports), None, reports, restart)
+    // 切号时顺带清理过期备份（每行独立保留天数）
+    let cleaned = cleanup_expired_backups(ctx, &config, now);
+    record(ctx, &source_uid, &target_uid, overall_status(&reports), None, reports, restart, cleaned)
 }
 
-/// 手动保存当前文件内容到指定账号（设置页「立即保存」按钮）。
+/// 手动把当前原路径移入指定账号隔离区（设置页「立即保存」）。
 pub fn capture_now(ctx: &FileSwitchContext, uid: &str) -> Value {
     let config = load_config(&ctx.store_root);
     let uid = match validate_uid(uid) {
@@ -85,365 +90,329 @@ pub fn capture_now(ctx: &FileSwitchContext, uid: &str) -> Value {
     let stamp = timestamp_id(now);
     let mut reports = Vec::new();
     for item in config.paths.iter().filter(|item| item.enabled) {
-        let normalized = match normalize_path(&item.path, &ctx.store_root) {
+        let normalized = match normalize_path(&item.path, ctx) {
             Ok(path) => path,
             Err(error) => {
                 reports.push(json!({ "path": item.path, "status": "skipped", "reason": error }));
                 continue;
             }
         };
-        let hash = path_hash(&normalized);
-        let report = capture_one(ctx, &uid, &normalized, &hash, &stamp);
-        let status = report
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("failed")
-            .to_string();
+        let layout = match path_layout(&normalized) {
+            Ok(layout) => layout,
+            Err(error) => {
+                reports.push(json!({ "path": item.path, "status": "skipped", "reason": error }));
+                continue;
+            }
+        };
+        let report = move_out(ctx, &uid, &normalized, &layout, item.backup_on_switch, &stamp);
+        let status = report.get("status").and_then(Value::as_str).unwrap_or("failed").to_string();
         reports.push(json!({
             "path": item.path,
             "normalizedPath": normalized,
-            "hash": hash,
+            "layout": layout,
             "status": status,
+            "backupOnSwitch": item.backup_on_switch,
             "reason": report.get("reason").cloned().unwrap_or(Value::Null),
-            "capture": report,
+            "moveOut": report,
         }));
     }
     let status = overall_status(&reports);
     let entry = json!({
-        "at": now,
-        "trigger": "manual",
-        "status": status,
-        "targetUid": uid,
-        "restarted": Value::Null,
-        "paths": reports,
+        "at": now, "trigger": "manual", "status": status,
+        "targetUid": uid, "restarted": Value::Null, "paths": reports,
     });
     push_state(&ctx.store_root, &entry);
     json!({
-        "status": status,
-        "uid": uid,
-        "label": account_label(ctx, &uid),
-        "paths": reports,
-        "at": now,
+        "status": status, "uid": uid, "label": account_label(ctx, &uid),
+        "paths": reports, "at": now,
     })
 }
 
-/// 保存 live 文件到 `uid` 的快照槽。
-fn capture_one(
-    ctx: &FileSwitchContext,
-    uid: &str,
-    normalized: &str,
-    hash: &str,
-    stamp: &str,
-) -> Value {
-    let file = Path::new(normalized);
-    if !file.is_file() {
-        return json!({ "status": "skipped", "reason": "文件不存在或不是普通文件", "path": normalized });
-    }
-    let bytes = match std::fs::read(file) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return json!({ "status": "failed", "reason": format!("读取文件失败：{error}"), "path": normalized })
-        }
-    };
-    let content_hash = bytes_hash(&bytes);
-    let dir = ctx.backup_root().join(uid).join(hash);
-    let current = dir.join("current.bin");
-    if let Some(meta) = read_json(&dir.join("meta.json")) {
-        let saved_hash = meta.get("contentHash").and_then(Value::as_str).unwrap_or_default();
-        if saved_hash == content_hash && current.is_file() {
-            return json!({
-                "status": "unchanged",
-                "path": normalized,
-                "contentHash": content_hash,
-                "snapshot": current.to_string_lossy(),
-            });
-        }
-    }
-    if let Err(error) = archive_current(&dir, stamp) {
-        return json!({
-            "status": "failed",
-            "reason": format!("归档上一份快照失败（未写入新快照）：{error}"),
-            "path": normalized,
-        });
-    }
-    if let Err(error) = write_snapshot(&dir, &bytes, &content_hash, normalized, uid) {
-        return json!({
-            "status": "failed",
-            "reason": format!("保存快照失败：{error}"),
-            "path": normalized,
-        });
-    }
-    json!({
-        "status": "saved",
-        "path": normalized,
-        "contentHash": content_hash,
-        "snapshot": current.to_string_lossy(),
-    })
+/// 手动清理过期备份（设置页按钮）。返回删除的备份目录数。
+pub fn cleanup_backups_now(ctx: &FileSwitchContext) -> Value {
+    let config = load_config(&ctx.store_root);
+    let removed = cleanup_expired_backups(ctx, &config, now_ms());
+    json!({ "status": "ok", "removed": removed, "at": now_ms() })
 }
 
-/// 从 `uid` 的快照还原到 live 文件；无快照时备份现场后删除文件。
-fn restore_one(
+/// 切走：可选备份 → 把原路径整体移入 `隔离根/<uid>/<layout>`。
+fn move_out(
     ctx: &FileSwitchContext,
     uid: &str,
     normalized: &str,
-    hash: &str,
+    layout: &str,
+    backup: bool,
     stamp: &str,
 ) -> Value {
-    let file = Path::new(normalized);
-    let dir = ctx.backup_root().join(uid).join(hash);
-    let current = dir.join("current.bin");
-    if !current.is_file() {
-        if !file.exists() {
-            return json!({
-                "status": "unchanged",
-                "path": normalized,
-                "reason": "目标账号无快照且本机文件不存在",
-            });
-        }
-        let bytes = match std::fs::read(file) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                return json!({ "status": "failed", "path": normalized, "reason": format!("读取现场文件失败（未删除）：{error}") })
-            }
-        };
-        let backup = match backup_conflict(ctx, stamp, hash, normalized, &bytes, uid, "目标账号无快照") {
-            Ok(backup) => backup,
-            Err(error) => {
-                return json!({ "status": "failed", "path": normalized, "reason": format!("备份现场失败（未删除文件）：{error}") })
-            }
-        };
-        if let Err(error) = std::fs::remove_file(file) {
-            return json!({
-                "status": "failed",
-                "path": normalized,
-                "reason": format!("删除文件失败（现场已备份到 {}）：{error}", backup.display()),
-                "backup": backup.to_string_lossy(),
-            });
-        }
+    let source = Path::new(normalized);
+    if !source.exists() {
+        return json!({ "status": "skipped", "reason": "原路径不存在", "path": normalized });
+    }
+    let target = ctx.isolation_root().join(uid).join(layout);
+    if target.exists() {
         return json!({
-            "status": "removed",
+            "status": "skipped",
+            "reason": "该账号隔离区已有同名内容（请先手工确认，避免覆盖）",
             "path": normalized,
-            "reason": "目标账号无快照，已备份现场并删除该文件",
-            "backup": backup.to_string_lossy(),
+            "isolated": target.to_string_lossy(),
         });
     }
-    let bytes = match std::fs::read(&current) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return json!({ "status": "failed", "path": normalized, "reason": format!("读取快照失败（未改动文件）：{error}") })
-        }
-    };
-    let meta = match read_json(&dir.join("meta.json")) {
-        Some(meta) => meta,
-        None => {
-            return json!({ "status": "failed", "path": normalized, "reason": "快照清单缺失，未改动本机文件" })
-        }
-    };
-    let saved_hash = meta.get("contentHash").and_then(Value::as_str).unwrap_or_default();
-    if saved_hash != bytes_hash(&bytes) {
-        return json!({
-            "status": "failed",
-            "path": normalized,
-            "reason": "快照内容校验失败（哈希不符），未改动本机文件",
-        });
-    }
-    let live = if file.is_file() {
-        match std::fs::read(file) {
-            Ok(bytes) => Some(bytes),
+    // 可选备份：把当前内容复制到备份区（保留完整结构 + 时间戳批次）
+    let backup_path = if backup {
+        let dest = ctx.backup_root().join(uid).join(stamp).join(layout);
+        match copy_path(source, &dest) {
+            Ok(()) => Some(dest.to_string_lossy().to_string()),
             Err(error) => {
-                return json!({ "status": "failed", "path": normalized, "reason": format!("读取本机文件失败（未覆盖）：{error}") })
+                return json!({
+                    "status": "failed",
+                    "reason": format!("切换时备份失败（未移动任何内容）：{error}"),
+                    "path": normalized,
+                });
             }
         }
     } else {
         None
     };
-    if live.as_deref().is_some_and(|bytes| bytes_hash(bytes) == saved_hash) {
-        return json!({
-            "status": "unchanged",
+    match move_path(source, &target) {
+        Ok(action) => json!({
+            "status": "moved",
             "path": normalized,
-            "reason": "本机文件已与目标账号快照一致",
-            "snapshot": current.to_string_lossy(),
-        });
-    }
-    let backup = if let Some(bytes) = live.as_deref() {
-        match backup_conflict(ctx, stamp, hash, normalized, bytes, uid, "恢复前现场") {
-            Ok(backup) => Some(backup),
-            Err(error) => {
-                return json!({ "status": "failed", "path": normalized, "reason": format!("备份现场失败（未覆盖文件）：{error}") })
-            }
-        }
-    } else {
-        None
-    };
-    if let Some(parent) = file.parent() {
-        if let Err(error) = std::fs::create_dir_all(parent) {
-            return json!({ "status": "failed", "path": normalized, "reason": format!("创建目录失败：{error}") });
-        }
-    }
-    if let Err(error) = atomic_write_bytes(file, &bytes) {
-        return json!({
+            "isolated": target.to_string_lossy(),
+            "action": action,
+            "backup": backup_path,
+        }),
+        Err(error) => json!({
             "status": "failed",
+            "reason": format!("移出失败（原路径未改动）：{error}"),
             "path": normalized,
-            "reason": format!("写入文件失败（现场已备份）：{error}"),
-            "backup": backup.map(|path| path.to_string_lossy().to_string()).unwrap_or_default(),
-        });
+            "backup": backup_path,
+        }),
     }
-    json!({
-        "status": "restored",
-        "path": normalized,
-        "contentHash": saved_hash,
-        "snapshot": current.to_string_lossy(),
-        "backup": backup.map(|path| path.to_string_lossy().to_string()).unwrap_or_default(),
-    })
 }
 
-/// 把上一份 `current.bin` + `meta.json` 移入 `history/`；任一步失败都返回错误，不写新快照。
-fn archive_current(dir: &Path, stamp: &str) -> Result<(), String> {
-    let current = dir.join("current.bin");
-    if !current.is_file() {
+/// 切回：把 `隔离根/<uid>/<layout>` 整体移回原路径。无隔离数据时保持空。
+fn move_in(ctx: &FileSwitchContext, uid: &str, normalized: &str, layout: &str) -> Value {
+    let source = ctx.isolation_root().join(uid).join(layout);
+    if !source.exists() {
+        return json!({
+            "status": "skipped",
+            "reason": "目标账号尚无该路径的隔离数据，原路径保持空",
+            "path": normalized,
+        });
+    }
+    let target = Path::new(normalized);
+    if target.exists() {
+        return json!({
+            "status": "skipped",
+            "reason": "原路径已有内容（可能被客户端重建），未覆盖；请手工确认",
+            "path": normalized,
+            "isolated": source.to_string_lossy(),
+        });
+    }
+    match move_path(&source, target) {
+        Ok(action) => json!({
+            "status": "restored",
+            "path": normalized,
+            "isolated": source.to_string_lossy(),
+            "action": action,
+        }),
+        Err(error) => json!({
+            "status": "failed",
+            "reason": format!("移回失败（隔离区内容未改动）：{error}"),
+            "path": normalized,
+        }),
+    }
+}
+
+/// 移动文件或整个目录：同盘 rename；跨盘则复制→校验→删源。
+fn move_path(source: &Path, target: &Path) -> Result<&'static str, String> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("创建目标父目录失败：{error}"))?;
+    }
+    match std::fs::rename(source, target) {
+        Ok(()) => return Ok("rename"),
+        Err(error) => {
+            // 同盘 rename 失败多为占用/权限，不做复制删除兜底（避免半移动现场）
+            if same_root(source, target) {
+                return Err(format!("移动失败（可能被占用或权限不足）：{} → {}（{error}）",
+                    source.display(), target.display()));
+            }
+        }
+    }
+    // 跨盘：复制 → 校验 → 删源
+    copy_path(source, target)?;
+    if !path_equivalent(source, target) {
+        let _ = remove_path(target);
+        return Err(format!("跨盘复制校验失败，已回滚：{} → {}", source.display(), target.display()));
+    }
+    remove_path(source)?;
+    Ok("copy-remove")
+}
+
+fn same_root(a: &Path, b: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        fn prefix(p: &Path) -> Vec<u16> {
+            let root = p.ancestors().last().unwrap_or(p);
+            root.as_os_str().encode_wide().collect()
+        }
+        prefix(a) == prefix(b)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (a, b);
+        true
+    }
+}
+
+/// 递归复制文件或目录（内容级）。
+fn copy_path(source: &Path, target: &Path) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(source)
+        .map_err(|error| format!("读取源失败：{error}"))?;
+    if meta.is_file() {
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| format!("创建父目录失败：{error}"))?;
+        }
+        std::fs::copy(source, target).map_err(|error| format!("复制文件失败：{error}"))?;
         return Ok(());
     }
-    let history = dir.join("history");
-    std::fs::create_dir_all(&history).map_err(|error| format!("创建 history 目录失败：{error}"))?;
-    let bin = unique_path(&history, stamp, "bin")?;
-    std::fs::rename(&current, &bin).map_err(|error| format!("移动旧快照失败：{error}"))?;
-    let meta_src = dir.join("meta.json");
-    if meta_src.is_file() {
-        let meta_dest = bin.with_extension("meta.json");
-        std::fs::rename(&meta_src, &meta_dest)
-            .map_err(|error| format!("移动旧快照清单失败：{error}"))?;
+    if meta.is_dir() {
+        std::fs::create_dir_all(target).map_err(|error| format!("创建目录失败：{error}"))?;
+        let entries = std::fs::read_dir(source).map_err(|error| format!("读取目录失败：{error}"))?;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            copy_path(&entry.path(), &target.join(name))?;
+        }
+        return Ok(());
     }
-    Ok(())
+    Err(format!("不支持的文件类型（链接 / 特殊文件）：{}", source.display()))
 }
 
-fn unique_path(parent: &Path, base: &str, ext: &str) -> Result<PathBuf, String> {
-    for attempt in 0..8 {
-        let name = if attempt == 0 {
-            format!("{base}.{ext}")
-        } else {
-            format!("{base}-{attempt}.{ext}")
-        };
-        let candidate = parent.join(name);
-        match std::fs::OpenOptions::new().create_new(true).write(true).open(&candidate) {
-            Ok(file) => {
-                drop(file);
-                return Ok(candidate);
+/// 内容等价校验：文件比对字节；目录比对文件数与逐文件大小。
+fn path_equivalent(a: &Path, b: &Path) -> bool {
+    if a.is_file() && b.is_file() {
+        return std::fs::read(a).ok() == std::fs::read(b).ok();
+    }
+    if a.is_dir() && b.is_dir() {
+        let list = |p: &Path| -> Vec<(String, u64)> {
+            let mut out = Vec::new();
+            fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        let rel = path.strip_prefix(base).unwrap_or(&path).to_string_lossy().to_string();
+                        if path.is_dir() {
+                            walk(base, &path, out);
+                        } else if let Ok(meta) = std::fs::metadata(&path) {
+                            out.push((rel, meta.len()));
+                        }
+                    }
+                }
             }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("创建 {} 失败：{error}", candidate.display())),
-        }
-    }
-    Err(format!("创建历史快照失败：{parent:?} 下连续 8 次撞名"))
-}
-
-fn write_snapshot(
-    dir: &Path,
-    bytes: &[u8],
-    content_hash: &str,
-    path: &str,
-    uid: &str,
-) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|error| format!("创建快照目录失败：{error}"))?;
-    atomic_write_bytes(&dir.join("current.bin"), bytes)
-        .map_err(|error| format!("写入快照失败：{error}"))?;
-    let meta = json!({
-        "version": 1,
-        "path": path,
-        "uid": uid,
-        "contentHash": content_hash,
-        "bytes": bytes.len(),
-        "savedAt": now_ms(),
-    });
-    let text = serde_json::to_string_pretty(&meta).map_err(|error| error.to_string())?;
-    atomic_write(&dir.join("meta.json"), &text)
-        .map_err(|error| format!("写入快照清单失败：{error}"))?;
-    Ok(())
-}
-
-/// 覆盖 / 删除前的现场备份：`backups/file-switch/conflicts/<stamp>/<hash>.bin`。
-fn backup_conflict(
-    ctx: &FileSwitchContext,
-    stamp: &str,
-    hash: &str,
-    path: &str,
-    bytes: &[u8],
-    uid: &str,
-    reason: &str,
-) -> Result<PathBuf, String> {
-    let root = ctx.backup_root().join("conflicts");
-    std::fs::create_dir_all(&root).map_err(|error| format!("创建冲突备份目录失败：{error}"))?;
-    let dir = unique_dir(&root, stamp)?;
-    atomic_write_bytes(&dir.join(format!("{hash}.bin")), bytes)
-        .map_err(|error| format!("备份现场文件失败：{error}"))?;
-    let meta = json!({
-        "path": path,
-        "hash": hash,
-        "uid": uid,
-        "reason": reason,
-        "bytes": bytes.len(),
-        "contentHash": bytes_hash(bytes),
-        "at": now_ms(),
-    });
-    let text = serde_json::to_string_pretty(&meta).map_err(|error| error.to_string())?;
-    atomic_write(&dir.join("meta.json"), &text)
-        .map_err(|error| format!("写入现场备份清单失败：{error}"))?;
-    Ok(dir)
-}
-
-fn unique_dir(parent: &Path, base: &str) -> Result<PathBuf, String> {
-    for attempt in 0..8 {
-        let name = if attempt == 0 {
-            base.to_string()
-        } else {
-            format!("{base}-{attempt}")
+            walk(p, p, &mut out);
+            out.sort();
+            out
         };
-        let candidate = parent.join(name);
-        match std::fs::create_dir(&candidate) {
-            Ok(()) => return Ok(candidate),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("创建目录失败：{error}")),
-        }
+        return list(a) == list(b);
     }
-    Err("冲突备份目录连续 8 次撞名，已停止操作".to_string())
+    false
 }
 
-fn combine_status(capture: &Value, restore: &Value) -> &'static str {
-    // 必须映射成静态字面量：直接返回 `as_str()` 的借用会把闭包参数的生命周期
-    // 泄漏到返回值，触发 `lifetime may not live long enough`。
+fn remove_path(path: &Path) -> Result<(), String> {
+    if path.is_dir() {
+        std::fs::remove_dir_all(path).map_err(|error| format!("删除源目录失败：{error}"))
+    } else {
+        std::fs::remove_file(path).map_err(|error| format!("删除源文件失败：{error}"))
+    }
+}
+
+/// 清理过期备份：按每行路径的保留天数，删除 `备份根/<uid>/<stamp>/` 中早于阈值的批次目录。
+/// 返回删除的批次数。0 天 = 永不删除。批次时间戳从目录名的 `YYYYMMDD-HHMMSS` 解析。
+fn cleanup_expired_backups(ctx: &FileSwitchContext, config: &FileSwitchConfig, now: i64) -> usize {
+    let mut removed = 0usize;
+    let now_secs = now / 1000;
+    for uid in ctx.accounts.iter().map(|a| account_uid(a)).filter(|uid| !uid.is_empty()) {
+        let root = ctx.backup_root().join(&uid);
+        let Ok(entries) = std::fs::read_dir(&root) else { continue; };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() { continue; }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue; };
+            let Some(batch_secs) = parse_stamp_secs(name) else { continue; };
+            // 该批次里涉及的路径，取其中最小的保留天数判定（任一行要求保留就不删）
+            let batch_has_path = config.paths.iter().filter(|item| item.enabled).any(|item| {
+                let layout = path_layout(&item.path).unwrap_or_default();
+                path.join(&layout).exists()
+            });
+            if !batch_has_path { continue; }
+            let retention_days = config.paths.iter().filter(|item| item.enabled)
+                .filter(|item| {
+                    let layout = path_layout(&item.path).unwrap_or_default();
+                    path.join(&layout).exists()
+                })
+                .map(|item| item.backup_retention_days)
+                .filter(|days| *days > 0)
+                .min();
+            let Some(days) = retention_days else { continue; }; // 全部 0 = 永不删
+            if now_secs.saturating_sub(batch_secs) > (days as i64) * 86_400 {
+                if remove_path(&path).is_ok() { removed += 1; }
+            }
+        }
+    }
+    removed
+}
+
+fn parse_stamp_secs(stamp: &str) -> Option<i64> {
+    if stamp.len() < 15 || !stamp.is_ascii() { return None; }
+    let prefix = &stamp[..15];
+    let b = prefix.as_bytes();
+    if b[8] != b'-' || !b.iter().enumerate().all(|(i, c)| i == 8 || c.is_ascii_digit()) {
+        return None;
+    }
+    let num = |s: usize, e: usize| prefix[s..e].parse::<i64>().ok();
+    let (year, month, day) = (num(0,4)?, num(4,6)?, num(6,8)?);
+    let (hour, minute, second) = (num(9,11)?, num(11,13)?, num(13,15)?);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day)
+        || hour > 23 || minute > 59 || second > 59 { return None; }
+    let days = days_from_civil(year, month, day);
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second)
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn combine_status(out: &Value, into: &Value) -> &'static str {
     fn status_of(report: &Value) -> &'static str {
         match report.get("status").and_then(Value::as_str) {
-            Some("saved") => "saved",
+            Some("moved") => "moved",
             Some("restored") => "restored",
-            Some("removed") => "removed",
             Some("unchanged") => "unchanged",
             Some("skipped") => "skipped",
             Some("failed") => "failed",
-            Some("partial") => "partial",
-            Some("synced") => "synced",
             _ => "failed",
         }
     }
-    let (capture, restore) = (status_of(capture), status_of(restore));
-    if capture == "failed" || restore == "failed" {
-        return if capture == "saved" || restore == "restored" || restore == "removed" {
-            "partial"
-        } else {
-            "failed"
-        };
+    let (out, into) = (status_of(out), status_of(into));
+    if out == "failed" || into == "failed" {
+        return if out == "moved" || into == "restored" { "partial" } else { "failed" };
     }
-    if restore == "restored" || restore == "removed" || capture == "saved" {
-        "synced"
-    } else {
-        "unchanged"
-    }
+    if out == "moved" || into == "restored" { "synced" } else { "unchanged" }
 }
 
-fn first_reason(capture: &Value, restore: &Value) -> Value {
-    for report in [capture, restore] {
+fn first_reason(out: &Value, into: &Value) -> Value {
+    for report in [out, into] {
         if let Some(reason) = report.get("reason") {
-            if !reason.is_null() {
-                return reason.clone();
-            }
+            if !reason.is_null() { return reason.clone(); }
         }
     }
     Value::Null
@@ -451,23 +420,13 @@ fn first_reason(capture: &Value, restore: &Value) -> Value {
 
 fn overall_status(reports: &[Value]) -> &'static str {
     let has = |wanted: &str| {
-        reports
-            .iter()
-            .any(|item| item.get("status").and_then(Value::as_str) == Some(wanted))
+        reports.iter().any(|item| item.get("status").and_then(Value::as_str) == Some(wanted))
     };
-    if has("synced") && has("failed") {
-        "partial"
-    } else if has("synced") {
-        "synced"
-    } else if has("failed") {
-        "failed"
-    } else if has("unchanged") {
-        "unchanged"
-    } else if reports.is_empty() {
-        "skipped"
-    } else {
-        "skipped"
-    }
+    if has("synced") && has("failed") { "partial" }
+    else if has("synced") { "synced" }
+    else if has("failed") { "failed" }
+    else if has("unchanged") { "unchanged" }
+    else { "skipped" }
 }
 
 fn record(
@@ -478,55 +437,44 @@ fn record(
     reason: Option<&str>,
     reports: Vec<Value>,
     restart: bool,
+    cleaned: usize,
 ) -> Value {
-    let note = if restart {
-        None
-    } else {
+    let note = if restart { None } else {
         Some("客户端未重启：运行中的客户端可能把文件内容改回")
     };
+    let count = |wanted: &str| {
+        reports.iter().filter(|item| item.get("status").and_then(Value::as_str) == Some(wanted)).count()
+    };
     let counts = json!({
-        "synced": reports.iter().filter(|item| item.get("status").and_then(Value::as_str) == Some("synced")).count(),
-        "unchanged": reports.iter().filter(|item| item.get("status").and_then(Value::as_str) == Some("unchanged")).count(),
-        "skipped": reports.iter().filter(|item| item.get("status").and_then(Value::as_str) == Some("skipped")).count(),
-        "failed": reports.iter().filter(|item| item.get("status").and_then(Value::as_str) == Some("failed")).count(),
-        "partial": reports.iter().filter(|item| item.get("status").and_then(Value::as_str) == Some("partial")).count(),
+        "synced": count("synced"),
+        "unchanged": count("unchanged"),
+        "skipped": count("skipped"),
+        "failed": count("failed"),
+        "partial": count("partial"),
+        "backupsCleaned": cleaned,
     });
     let entry = json!({
-        "at": now_ms(),
-        "trigger": "auto",
-        "status": status,
-        "reason": reason,
-        "note": note,
+        "at": now_ms(), "trigger": "auto", "status": status,
+        "reason": reason, "note": note, "restarted": restart,
         "source": { "uid": source_uid, "label": account_label(ctx, source_uid) },
-        "targetUid": target_uid,
-        "targetLabel": account_label(ctx, target_uid),
-        "restarted": restart,
-        "paths": reports,
-        "counts": counts,
+        "targetUid": target_uid, "targetLabel": account_label(ctx, target_uid),
+        "paths": reports, "counts": counts,
     });
     push_state(&ctx.store_root, &entry);
     json!({
-        "status": status,
-        "reason": reason,
-        "note": note,
-        "restarted": restart,
-        "paths": reports,
-        "counts": counts,
+        "status": status, "reason": reason, "note": note,
+        "restarted": restart, "paths": reports, "counts": counts,
     })
 }
 
-/// 秒级时间戳（UTC）：`YYYYMMDD-HHMMSS`，撞名由 `unique_path` / `unique_dir` 加序号。
+/// 秒级时间戳（UTC）：`YYYYMMDD-HHMMSS`。
 fn timestamp_id(ms: i64) -> String {
     let secs = ms / 1000;
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}{month:02}{day:02}-{:02}{:02}{:02}",
-        rem / 3600,
-        (rem % 3600) / 60,
-        rem % 60
-    )
+    format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}",
+        rem / 3600, (rem % 3600) / 60, rem % 60)
 }
 
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
@@ -540,13 +488,4 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (if m <= 2 { y + 1 } else { y }, m, d)
-}
-
-/// 防御性：快照目录名只允许 Normal 组件（路径 hash 是纯 hex，这里守住未来改动）。
-#[allow(dead_code)]
-fn safe_hex(name: &str) -> bool {
-    !name.is_empty()
-        && !Path::new(name)
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
 }

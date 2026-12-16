@@ -19,7 +19,12 @@ export function saveFileSwitchConfig(patch: {
   return call("save_file_switch_config", patch);
 }
 
-/** 立即把当前文件内容保存到指定账号（缺省取当前登录账号）。 */
+/** 立即把当前路径移入指定账号隔离区（缺省取当前登录账号）。 */
 export function saveFileSwitchSnapshotNow(uid?: string): Promise<FileSwitchCaptureResult> {
   return call("save_file_switch_snapshot_now", uid ? { uid } : {});
+}
+
+/** 手动清理过期备份（按每行保留天数）。 */
+export function cleanupFileSwitchBackups(): Promise<{ status: string; removed: number; at: number }> {
+  return call("cleanup_file_switch_backups");
 }

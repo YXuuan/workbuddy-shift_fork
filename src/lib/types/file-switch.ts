@@ -1,8 +1,12 @@
-/** 「切号包含切换文件」契约类型：本机整文件按账号存快照。 */
+/** 「切号包含切换文件」契约类型：本机路径按账号移动隔离 + 可选切换时备份。 */
 
 export interface FileSwitchPathConfig {
   path: string;
   enabled: boolean;
+  /** 切换时是否先备份当前内容 */
+  backupOnSwitch: boolean;
+  /** 备份保留天数，0 = 永不删除 */
+  backupRetentionDays: number;
 }
 
 export interface FileSwitchConfigView {
@@ -10,32 +14,38 @@ export interface FileSwitchConfigView {
   paths: FileSwitchPathConfig[];
 }
 
-export interface FileSwitchSnapshot {
+/** 某账号隔离区里该路径的一份数据 */
+export interface FileSwitchIsolated {
   uid: string;
   label: string | null;
-  savedAt: number | null;
   bytes: number;
-  contentHash: string | null;
 }
 
 export interface FileSwitchPathStatus {
   path: string;
   normalizedPath: string;
+  /** 从盘符开始的相对结构，如 C/Users/me/.workbuddy/app */
+  layout: string;
   enabled: boolean;
+  backupOnSwitch: boolean;
+  backupRetentionDays: number;
   exists: boolean;
+  kind: "file" | "directory" | "absent";
   bytes: number;
-  hash: string;
-  snapshots: FileSwitchSnapshot[];
+  isolated: FileSwitchIsolated[];
+  backupCount: number;
 }
 
 export interface FileSwitchResultPath {
   path: string;
   normalizedPath?: string;
-  hash?: string;
-  status: "synced" | "unchanged" | "skipped" | "failed" | "partial";
+  layout?: string;
+  status: "synced" | "moved" | "restored" | "unchanged" | "skipped" | "failed" | "partial";
   reason?: string | null;
-  capture?: Record<string, unknown>;
-  restore?: Record<string, unknown>;
+  backupOnSwitch?: boolean;
+  backupRetentionDays?: number;
+  moveOut?: Record<string, unknown>;
+  moveIn?: Record<string, unknown>;
 }
 
 export interface FileSwitchLastResult {
@@ -56,6 +66,7 @@ export interface FileSwitchStatus {
   config: FileSwitchConfigView;
   paths: FileSwitchPathStatus[];
   lastResult: FileSwitchLastResult | null;
+  isolationRoot: string;
   backupRoot: string;
 }
 

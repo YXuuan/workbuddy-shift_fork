@@ -294,6 +294,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/file-switch", get(api_file_switch_status))
         .route("/api/file-switch/config", post(api_save_file_switch_config))
         .route("/api/file-switch/snapshot", post(api_save_file_switch_snapshot))
+        .route("/api/file-switch/cleanup", post(api_cleanup_file_switch_backups))
         .route("/api/refresh-token", post(api_refresh_token))
         .route("/api/keepalive/run", post(api_run_keepalive_now))
         // Q15：后台保活状态（只读）。设置页按 60 秒轮询，因此这个 handler **绝不能**
