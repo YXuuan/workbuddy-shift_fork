@@ -12,7 +12,13 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        // 用 ancestors() 取规范化的 workspace 根，避免路径里残留 `..`：
+        // path_layout() 明确拒绝 ParentDir，fixture 若带 `..` 会让被测逻辑判 skipped。
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .expect("定位 workspace 根目录")
+            .to_path_buf();
         let base = workspace
             .join(".workbuddy_temp")
             .join("test-fixtures")
