@@ -70,13 +70,15 @@ impl Drop for Fixture {
 
 #[test]
 fn path_layout_keeps_structure_and_rejects_traversal() {
-    let unix = path_layout("/home/me/.workbuddy/app").unwrap();
-    assert_eq!(unix, "home/me/.workbuddy/app");
     assert!(path_layout("relative/path").is_err());
-    assert!(path_layout("/home/me/../evil").is_err());
     if cfg!(windows) {
+        // Windows 的 Path::is_absolute() 不认 Unix 绝对路径，故按平台分别断言。
         assert_eq!(path_layout(r"C:\Users\me\.workbuddy\app").unwrap(), "C/Users/me/.workbuddy/app");
+        assert!(path_layout(r"C:\me\..\evil").is_err());
         assert_eq!(path_layout(r"\\server\share\dir").unwrap(), "server/share/dir");
+    } else {
+        assert_eq!(path_layout("/home/me/.workbuddy/app").unwrap(), "home/me/.workbuddy/app");
+        assert!(path_layout("/home/me/../evil").is_err());
     }
 }
 
