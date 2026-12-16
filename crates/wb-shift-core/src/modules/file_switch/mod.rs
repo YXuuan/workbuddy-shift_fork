@@ -48,16 +48,10 @@ impl FileSwitchPath {
 }
 
 /// 配置：总开关 + 路径列表。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileSwitchConfig {
     pub enabled: bool,
     pub paths: Vec<FileSwitchPath>,
-}
-
-impl Default for FileSwitchConfig {
-    fn default() -> Self {
-        Self { enabled: false, paths: Vec::new() }
-    }
 }
 
 /// 可注入 home/store 根的上下文，便于测试。

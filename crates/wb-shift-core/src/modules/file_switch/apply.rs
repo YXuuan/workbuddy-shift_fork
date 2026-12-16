@@ -333,7 +333,7 @@ fn remove_path(path: &Path) -> Result<(), String> {
 fn cleanup_expired_backups(ctx: &FileSwitchContext, config: &FileSwitchConfig, now: i64) -> usize {
     let mut removed = 0usize;
     let now_secs = now / 1000;
-    for uid in ctx.accounts.iter().map(|a| account_uid(a)).filter(|uid| !uid.is_empty()) {
+    for uid in ctx.accounts.iter().map(account_uid).filter(|uid| !uid.is_empty()) {
         let root = ctx.backup_root().join(&uid);
         let Ok(entries) = std::fs::read_dir(&root) else { continue; };
         for entry in entries.flatten() {
@@ -356,8 +356,10 @@ fn cleanup_expired_backups(ctx: &FileSwitchContext, config: &FileSwitchConfig, n
                 .filter(|days| *days > 0)
                 .min();
             let Some(days) = retention_days else { continue; }; // 全部 0 = 永不删
-            if now_secs.saturating_sub(batch_secs) > (days as i64) * 86_400 {
-                if remove_path(&path).is_ok() { removed += 1; }
+            if now_secs.saturating_sub(batch_secs) > (days as i64) * 86_400
+                && remove_path(&path).is_ok()
+            {
+                removed += 1;
             }
         }
     }
@@ -436,6 +438,7 @@ fn overall_status(reports: &[Value]) -> &'static str {
     else { "skipped" }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record(
     ctx: &FileSwitchContext,
     source_uid: &str,
