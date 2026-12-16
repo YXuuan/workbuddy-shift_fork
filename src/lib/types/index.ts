@@ -16,6 +16,7 @@ export * from "./keepalive";
 export * from "./token-history";
 export * from "./storage";
 export * from "./settings-sync";
+export * from "./file-switch";
 export * from "./settings-bundle";
 export * from "./clients";
 export * from "./client-paths";

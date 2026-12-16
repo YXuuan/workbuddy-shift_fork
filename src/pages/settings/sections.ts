@@ -166,6 +166,7 @@ export const SETTINGS_SECTIONS: SettingsSectionSpec[] = [
       "切换账号时默认勾选归档同步",
       "启用设置同步",
       "切号时自动同步",
+      "切号包含切换文件",
     ],
     keywords: [
       // 前两个是全称（旧卡名）：合并后它们不再是 `title`，用户按记忆里的名字搜
@@ -173,6 +174,9 @@ export const SETTINGS_SECTIONS: SettingsSectionSpec[] = [
       "切号时同步归档", "设置跨账号同步",
       "切号", "同步", "归档", "会话", "默认勾选", "设置", "跨账号", "主题",
       "工作区", "scoped", "备份", "还原",
+      // 切号包含切换文件：用户会按「文件」「app-config.json」「快照」搜。
+      "切号包含切换文件", "切换文件", "本地文件", "文件路径", "快照", "app-config.json",
+      "选择文件", "添加文件", "立即保存当前文件",
       // 按钮文案进 keywords（Q3）：页面上是「预览差异」「备份与还原」，不是旧索引里的
       // 「同步预览」。实际文案与旧词都要能命中。
       "同步预览", "预览差异", "预览", "差异", "备份与还原", "刷新备份",
@@ -188,6 +192,11 @@ export const SETTINGS_SECTIONS: SettingsSectionSpec[] = [
         id: "settings-sync",
         title: "",
         rows: ["启用设置同步", "切号时自动同步"],
+      },
+      {
+        id: "settings-file-switch",
+        title: "",
+        rows: ["切号包含切换文件"],
       },
     ],
   },

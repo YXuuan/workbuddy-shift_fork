@@ -385,6 +385,17 @@ pub fn switch_account(
         restart,
     );
 
+    // 切号包含切换文件（用户确认口径）：所有切号都执行，不受 restart 限制。
+    // 先保存当前账号的整份文件快照，再还原目标账号快照；每个文件独立处理，失败不阻断切号。
+    // 未重启客户端时报告会提示「运行中的客户端可能把文件内容改回」。
+    progress("正在切换关联文件…");
+    let file_switch_report = file_switch::switch_on_switch(
+        &file_switch::FileSwitchContext::production(),
+        &source_uid,
+        &target_uid,
+        restart,
+    );
+
     // 自动化定时任务（R5-11）：只在客户端已关闭（restart）且用户开启同步时执行。
     // 失败不阻断认证切换——与会话复制同口径，结论进报告让用户自己判断。
     let automation_report = if restart
@@ -546,6 +557,7 @@ pub fn switch_account(
         result["sessionRecovery"] = r;
     }
     result["settingsSync"] = settings_report;
+    result["fileSwitch"] = file_switch_report;
     if let Some(a) = automation_report {
         result["automationSync"] = a;
     }

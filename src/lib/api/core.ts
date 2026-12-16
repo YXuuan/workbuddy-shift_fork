@@ -208,6 +208,9 @@ const ROUTES: Record<string, Route> = {
   sync_settings: { method: "POST", path: "/api/settings-sync/apply" },
   list_settings_sync_backups: { method: "GET", path: "/api/settings-sync/backups" },
   restore_settings_sync_backup: { method: "POST", path: "/api/settings-sync/restore" },
+  get_file_switch_status: { method: "GET", path: "/api/file-switch" },
+  save_file_switch_config: { method: "POST", path: "/api/file-switch/config" },
+  save_file_switch_snapshot_now: { method: "POST", path: "/api/file-switch/snapshot" },
   // 设置页「关于 / 设置包」：数据目录只读；导出与导入是同一份 core 白名单校验的包装
   // （导入任一键非法即整体拒绝、零写入，见 core 的 config/configs/bundle.rs）。
   get_data_dir: { method: "GET", path: "/api/data-dir" },

@@ -12,6 +12,7 @@ import { CompanionContent } from "./companion-card";
 import { ClientPathsCard } from "./client-paths-card";
 import { CredentialContent } from "./credential-card";
 import { DiagnosticsContent } from "./diagnostics-card";
+import { FileSwitchContent } from "./file-switch-card";
 import { KeepaliveCard } from "./keepalive-card";
 import { LegacyImportContent } from "./legacy-import-card";
 import { PendingWritesContent } from "./pending-writes-card";
@@ -111,6 +112,7 @@ export default function SettingsPage() {
           sections={[
             { id: "settings-archive-sync", title: "", children: <ArchiveSyncContent /> },
             { id: "settings-sync", title: "", children: <SettingsSyncContent /> },
+            { id: "settings-file-switch", title: "", children: <FileSwitchContent /> },
           ]}
         />
       ),

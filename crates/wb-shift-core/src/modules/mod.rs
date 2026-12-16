@@ -21,6 +21,8 @@ pub mod diagnostics;
 pub mod error_log;
 pub mod export_file;
 pub mod export_import;
+/// 切号包含切换文件：本机绝对路径上的整份文件按账号各存一份快照，切号时保存 / 还原。
+pub mod file_switch;
 pub mod failure;
 pub mod jetbrains;
 pub mod launcher;

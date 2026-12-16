@@ -169,7 +169,7 @@ describe("段锚点 → 顶层节的投影", () => {
     const index = sectionOwnerIndex(groups);
     const topIds = new Set(groups.flatMap((entry) => entry.sections.map((section) => section.id)));
     const segmentIds = SETTINGS_SECTIONS.flatMap((section) => (section.segments ?? []).map((s) => s.id));
-    expect(segmentIds.length).toBe(13);
+    expect(segmentIds.length).toBe(14);
     for (const id of segmentIds) {
       const owner = index.get(id);
       expect(owner, `段 ${id} 没有归属`).toBeTruthy();

@@ -21,6 +21,7 @@ export * from "./stats";
 export * from "./refresh-activity";
 export * from "./storage";
 export * from "./settings-sync";
+export * from "./file-switch";
 export * from "./update";
 export * from "./settings";
 export * from "./notifications";

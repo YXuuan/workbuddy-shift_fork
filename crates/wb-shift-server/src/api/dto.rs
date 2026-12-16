@@ -656,6 +656,32 @@ pub(crate) struct SettingsSyncRestoreRequest {
     pub(crate) stamp: String,
 }
 
+// ---------------------------------------------------------------------------
+// 切号包含切换文件
+// ---------------------------------------------------------------------------
+
+/// `POST /api/file-switch/config`（缺省字段保持原值）。
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct FileSwitchConfigRequest {
+    pub(crate) enabled: Option<bool>,
+    pub(crate) paths: Option<Vec<FileSwitchPathRequest>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct FileSwitchPathRequest {
+    pub(crate) path: String,
+    pub(crate) enabled: Option<bool>,
+}
+
+/// `POST /api/file-switch/snapshot`（uid 缺省取当前登录账号）。
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct FileSwitchSnapshotRequest {
+    pub(crate) uid: Option<String>,
+}
+
 /// `POST /api/refresh-official-usage`：无参数，占位 DTO 以满足「POST 必须有明确类型」。
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

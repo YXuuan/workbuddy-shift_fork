@@ -23,6 +23,8 @@ use serde_json::{json, Value};
 use crate::modules::account;
 use crate::modules::auth_file;
 use crate::modules::credential_owner;
+/// 切号包含切换文件：所有切号都在认证写入前保存源快照 / 还原目标快照。
+use crate::modules::file_switch;
 use crate::modules::process::{close_workbuddy, launch_workbuddy};
 use crate::modules::session::{self, SessionPaths, SyncSelection};
 use crate::modules::session_link::{

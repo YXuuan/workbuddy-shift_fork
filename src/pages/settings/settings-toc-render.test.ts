@@ -92,7 +92,7 @@ describe("SettingsToc 目录项渲染", () => {
 
     // 段 id 绝不作为目录项出现：`segments` 的 title 一律为空，铺进目录就会产生空白项。
     const segmentIds = sections.flatMap((section) => (section.segments ?? []).map((segment) => segment.id));
-    expect(segmentIds).toHaveLength(13);
+    expect(segmentIds).toHaveLength(14);
     expect(sections.flatMap((section) => (section.segments ?? []).map((segment) => segment.title))).toEqual(
       segmentIds.map(() => ""),
     );
