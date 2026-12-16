@@ -405,7 +405,12 @@ fn combine_status(out: &Value, into: &Value) -> &'static str {
     if out == "failed" || into == "failed" {
         return if out == "moved" || into == "restored" { "partial" } else { "failed" };
     }
-    if out == "moved" || into == "restored" { "synced" } else { "unchanged" }
+    // 任一侧真正发生了移动 / 移回，即为同步成功（另一侧可能本来就是空的）。
+    if out == "moved" || into == "restored" { return "synced"; }
+    // 两侧都无操作（例如目标账号无隔离数据、源路径也不存在）：明确记为 skipped，
+    // 而不是 unchanged —— 后者会掩盖「这个路径本次什么都没做」的事实。
+    if out == "skipped" && into == "skipped" { return "skipped"; }
+    "unchanged"
 }
 
 fn first_reason(out: &Value, into: &Value) -> Value {
@@ -421,8 +426,11 @@ fn overall_status(reports: &[Value]) -> &'static str {
     let has = |wanted: &str| {
         reports.iter().any(|item| item.get("status").and_then(Value::as_str) == Some(wanted))
     };
-    if has("synced") && has("failed") { "partial" }
-    else if has("synced") { "synced" }
+    // capture_now 的单路径状态是 moved（手动移入隔离区），switch_on_switch 的是 synced；
+    // 两者都表示成功，必须一视同仁，否则「立即移入」会永远显示 skipped。
+    let synced = has("synced") || has("moved");
+    if synced && has("failed") { "partial" }
+    else if synced { "synced" }
     else if has("failed") { "failed" }
     else if has("unchanged") { "unchanged" }
     else { "skipped" }
