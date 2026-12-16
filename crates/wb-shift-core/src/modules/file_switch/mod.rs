@@ -155,7 +155,12 @@ pub fn normalize_path(raw: &str, ctx: &FileSwitchContext) -> Result<String, Stri
     // 拒绝与自身数据 / 隔离根重叠的路径（含其自身）
     for forbidden in [&ctx.store_root, &ctx.isolation_root()] {
         let f = normalize_for_compare(&forbidden.to_string_lossy());
-        if normalized == f || normalized.starts_with(&(f + "\\")) || normalized.starts_with(&(f + "/")) {
+        let with_slash = format!("{f}\\");
+        let with_fslash = format!("{f}/");
+        if normalized == f
+            || normalized.starts_with(&with_slash)
+            || normalized.starts_with(&with_fslash)
+        {
             return Err("不能把 WorkBuddy Shift 自身数据目录或隔离根目录列为切换路径（会造成自循环）".to_string());
         }
     }

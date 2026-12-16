@@ -7,7 +7,7 @@
 
 use super::*;
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// 切号钩子：**所有切号都执行**。`restart` 只影响提示文案，不影响执行。
 ///
@@ -253,7 +253,6 @@ fn move_path(source: &Path, target: &Path) -> Result<&'static str, String> {
 fn same_root(a: &Path, b: &Path) -> bool {
     #[cfg(windows)]
     {
-        use std::ffi::OsStr;
         use std::os::windows::ffi::OsStrExt;
         fn prefix(p: &Path) -> Vec<u16> {
             let root = p.ancestors().last().unwrap_or(p);
