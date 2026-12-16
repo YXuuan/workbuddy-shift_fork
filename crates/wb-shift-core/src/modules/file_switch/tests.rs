@@ -125,7 +125,9 @@ fn switch_moves_out_source_and_restores_target() {
     assert!(fixture.isolated("uid-a").join("app-config.json").is_file());
     assert!(!fixture.live.join("app-config.json").exists());
 
-    // 账号 B 的内容放到原路径，再移入 B 的隔离区
+    // 账号 B 的内容放到原路径，再移入 B 的隔离区。
+    // 注意：上一步移动的是整个 live 目录，原路径已不存在，需先重建目录再写入。
+    std::fs::create_dir_all(&fixture.live).unwrap();
     std::fs::write(fixture.live.join("app-config.json"), "B-config").unwrap();
     capture_now(&fixture.ctx, "uid-b");
     assert!(fixture.isolated("uid-b").join("app-config.json").is_file());
