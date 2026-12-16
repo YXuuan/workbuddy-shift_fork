@@ -267,10 +267,9 @@ Workspace 成员与共享依赖版本见根 [`Cargo.toml`](../Cargo.toml)。
 | --- | --- |
 | `VITE_DEMO_MODE=1` | 只读演示：`demoModeEnabled` 生效，写操作统一抛「演示模式下不可操作」 |
 | `VITE_SCREENSHOT_DEMO=1` | README 截图 / 演示构建，同样只读 |
-| `VITE_PAGES_DEMO=1` | GitHub Pages 部署：改用 `HashRouter`、Vite `base=/workbuddy-shift/` |
 
 `call()` 在演示模式下只放行 `DEMO_READ_COMMANDS` 白名单里的读命令，其余直接拒绝；
-`pnpm run build:demo` 产出 Pages 用的静态站点（见 `.github/workflows/pages.yml`）。
+`pnpm run build:demo` 产出只读演示静态站点（`dist/`）；本 fork 未部署到任何公开站点。
 `src/lib/demo-contract.test.ts` 校验白名单与演示分发不漂移；悬浮窗演示的 postMessage
 channel 由 `scripts/check-companion-contract.mjs` 校验。
 
@@ -753,7 +752,6 @@ WorkBuddy 的会话复制需要「正文 + `workbuddy.db` sessions 表」同时�
 | 前端生产构建 | `pnpm run build` | `dist/`（Tauri 与 WebUI 共用） |
 | 桌面打包 | `pnpm run tauri build`（`beforeBuildCommand: pnpm run build:desktop`） | 安装包；签名更新包 |
 | WebUI / npm 包 | `cargo build -p wb-shift-server --release` | `workbuddy-shift` 二进制，由 `npm/` 平台分包分发 |
-| 公开演示 | `pnpm run build:demo` | GitHub Pages 静态站点（`dist/`） |
 | 悬浮窗资源 | `node scripts/build-companion.mjs dev\|build\|demo-dev\|demo-build\|clean` | `public/companion/`、`src-tauri/binaries/` |
 
 ### 为什么 `crates/wb-shift-server/build.rs` 存在
@@ -780,7 +778,6 @@ Tauri 配置在 [`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json)：`f
 | `.github/workflows/test.yml` | push / PR / 手动 | 三平台 `cargo test -p wb-shift-core` + `companion-core/runtime` 测试 + Linux/Windows clippy（Linux 含 companion-core/runtime）；macOS lint job（`pnpm install --frozen-lockfile` + `pnpm run build`、`cargo fmt --all`、clippy 含 companion 三 crate、server / desktop / companion-desktop 测试、companion-ui typecheck + build:embed、6 个仓库检查脚本 versions / command-routes / api-contract / rust-locks / structure / companion-contract）；前端 `pnpm run lint` + `pnpm run typecheck` + `pnpm test`；msrv job（`cargo +1.95 check` 四个非 Tauri crate） |
 | `.github/workflows/build.yml` | `v*` tag / 手动 | 四平台桌面矩阵 + `npm-linux-arm64` job（arm64 runner 原生编译 CLI，不参与桌面发布）：前端构建、server 二进制、npm 平台分包与主包发布、GitHub Packages scoped 镜像（`publish-github-packages` job，备用渠道）、桌面安装包、更新清单、GitHub Release |
 | `.github/workflows/github-packages.yml` | 手动（输入 `version`） | 回填：把 npmjs 上已发布的版本镜像到 GitHub Packages（脚本幂等，已存在则跳过） |
-| `.github/workflows/pages.yml` | push `main` / 手动 | `pnpm run build:demo` → GitHub Pages |
 | `.github/workflows/release-smoke.yml` | `release` published / 手动（`tag` + `dry_run`） | **发版后验收**，与发版流程解耦（不产出发布物、不改源码 / tag、失败不阻断发布）：`preflight`（tag↔版本一致性 + Release 正式版 + 必需资产 + 上一版 tag + `isLatest` + GHCR manifests，`scripts/smoke/preflight.py`）→ 5 个并行验收 job（Windows 真·应用内升级 / macOS `/Applications` 覆盖 / Linux deb + AppImage / npm 全局升级 / docker run+healthy，结果各写一份同构 JSON）→ `triage`（`classify.py` 归类 A–J → `dispose.py` 次数受限的处置 ≤3 → `render-conclusion.py --matrix` → `update-release-note.sh` 写回 Release 正文标记区块 → `issue.sh` 开 issue）。7 个 job 全部已接线；`triage` 的 `if` 是 `always()`，业务步骤要求 `preflight` 通过 |
 
 发版细节与签名密钥位置见 [DEVELOPMENT.md](DEVELOPMENT.md)。

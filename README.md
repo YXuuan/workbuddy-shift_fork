@@ -1,325 +1,107 @@
 <div align="center">
-  <img src="public/icon-transparent.png" width="104" alt="WorkBuddy Shift" />
+  <img src="public/icon-transparent.png" width="104" alt="WorkBuddy Shift Fork" />
 
-  <h1>WorkBuddy Shift</h1>
+  <h1>WorkBuddy Shift（fork）</h1>
 
-  <p><strong>多个 WorkBuddy / CodeBuddy 账号，一套界面管完。</strong></p>
-  <p>一键切换 WorkBuddy、CodeBuddy IDE、CodeBuddy CLI、VS Code 与 JetBrains 插件账号；<br />
-  把会话带到另一个账号并持续同步；积分到期、模型限流的恢复时刻与 Token 消耗一眼看清。</p>
+  <p><strong>在上游基础上增加「切号包含切换文件」的个人 fork。</strong></p>
 
   <p>
-    <a href="https://github.com/magicapple123/workbuddy-shift/releases/latest"><img src="https://img.shields.io/github/v/release/magicapple123/workbuddy-shift?label=release" alt="release" /></a>
-    <a href="https://github.com/magicapple123/workbuddy-shift/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/magicapple123/workbuddy-shift/test.yml?branch=main&amp;label=CI" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-6e7781" alt="platform" />
-    <a href="./LICENSE"><img src="https://img.shields.io/github/license/magicapple123/workbuddy-shift?color=3fb950" alt="license" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/github/license/YXuuan/workbuddy-shift_fork?color=3fb950" alt="license" /></a>
+    <img src="https://img.shields.io/badge/version-0.10.9-blue" alt="version" />
+    <img src="https://img.shields.io/badge/upstream-0.10.8-lightgrey" alt="upstream" />
   </p>
-
-  <p>
-    <a href="https://github.com/magicapple123/workbuddy-shift/releases/latest"><strong>下载安装</strong></a>
-    &nbsp;·&nbsp;
-    <a href="https://magicapple123.github.io/workbuddy-shift/"><strong>在线演示</strong></a>
-    &nbsp;·&nbsp;
-    <a href="docs/FAQ.md">常见问题</a>
-  </p>
-
-  <sub>在线演示为只读模式，数据全部虚构，业务操作已禁用</sub>
 </div>
 
-![账号管理：正常、需重新登录、已确认吊销、令牌过期、积分取数失败等状态都直接标在卡片上](docs/images/accounts-overview.png)
+> **非官方第三方工具**，与腾讯 / WorkBuddy / CodeBuddy 无任何关联。本仓库是
+> [`magicapple123/workbuddy-shift`](https://github.com/magicapple123/workbuddy-shift) 的个人 fork，
+> 基于 MIT 协议二次开发；不兼容其它 fork 的用户数据与更新通道。
 
-<sub>文中截图均取自内置演示模式，账号、积分与会话全部是虚构数据。</sub>
+## 与上游的关系
 
-> **非官方第三方工具**，与腾讯 / WorkBuddy / CodeBuddy 无任何关联。本项目基于 workbuddy-switch（MIT）二次开发，是独立产品线，**不兼容原项目的用户数据与更新通道**。
-
-## 它解决什么问题
-
-| 你遇到的 | 它会做的 |
+| 项目 | 内容 |
 | --- | --- |
-| 一台机器上好几个账号，来回退出、重新登录 | 账号集中管理，五类客户端一键切换，切完自动把客户端拉起来 |
-| 账号一多，不知道谁快到期、谁该先处理 | 账号总览按「需要处理 / 状态正常」分组，先给结论，再给明细 |
-| 换了账号，之前的会话在新账号里看不到 | 把会话复制或迁移到目标账号，之后还能持续同步、比较差异 |
-| 不知道哪个账号积分快过期、这个月到底花了多少 | 积分到期倒计时 + 官方请求用量 + Token 统计，可导出 CSV / Excel |
-| 被限流时只看到一句会自己消失的报错，记不住几点恢复 | 卡片上直接写「哪个模型 · 几点恢复」，切走再回来仍在 |
-| 磁盘被会话、备份和回收站一点点吃满 | 四类占用一眼看清，清理先进回收站，随时可恢复 |
+| 上游 | `https://github.com/magicapple123/workbuddy-shift`，基线版本 `0.10.8` |
+| 本 fork | `https://github.com/YXuuan/workbuddy-shift_fork`，内部构建版本 `0.10.9` |
+| 版本口径 | 对外 fork 版本标识 `0.10.8.1`（在上游 0.10.8 后加 `.1`） |
+| 数据兼容 | 沿用上游的账号库与更新数据结构；从上游升级不会丢失账号数据 |
 
-## 核心功能
+版本说明：`0.10.8.1` 不是合法 semver，Cargo 与 npm 都无法解析。因此构建产物内部统一使用
+`0.10.9`（patch + 1），对外发布的 fork 版本标识为 `0.10.8.1`，语义都是「上游 0.10.8 之后的第一次 fork 修订」。
 
-### 1. 账号：一个界面，管住所有客户端
+## 本 fork 相对上游的改动
 
-- **添加**：OAuth 登录，也可以用备份文件导入 / 导出整个账号库；卡片上显示昵称、手机号还是备注由你决定，还可以加自定义标记。
-- **导入有回音**：选完文件立刻显示文件名、字节数与「读取中…」，四种结果各有明确说明——文件读不到（占用 / OneDrive 占位 / 超时）、不是账号导出文件、文件里 0 个可导入账号、正常解析出 N 条；另附一行诊断（`文件名 · N B · array(N) / 对象键`），出问题不用猜。
-- **加密导入（桌面版）**：选加密备份、输入口令后逐账号只读探活（有效 / 失效 / 未能探活），失效账号仍照常导入、不阻断；没网时可以勾「跳过有效性检查」离线导入。
-- **旧版导出不支持导入**：上一代独立切号工具（0.6 之前那一代）的导出文件里，refresh token 已被消费过，导回来只会在首次续期时报 12153。请改用 OAuth 重新登录，或用「从官方客户端接回」接住当前登录态。
-- **一眼看清**：卡片上直接有登录状态、积分余额、最近到期的积分包，以及**哪个模型被限流、几点恢复**（如「明天 08:57 恢复 · sonnet-4-5」，紧凑模式也写明时刻）；临期积分会高亮，还能按紧迫程度排序。登录失效、已确认吊销、令牌过期和积分取数失败都会单独标出来，不藏进二级菜单。
-- **一键切换**：每张卡片都能把账号切到 WorkBuddy（国内 / 国际）、CodeBuddy IDE（国内 / 国际）、CodeBuddy CLI、VS Code 插件与 JetBrains 插件；桌面客户端会自动关闭并用新账号重启，切完就能继续用。
-- **客户端入口**：页头的客户端图标可以聚焦已运行的窗口，或拉起没开的那个；自动找不到安装位置时，可以直接「选择文件 / 选择文件夹」手动指定；用不到的入口能在设置里关掉。
-- **原位重新登录**：账号「…」菜单里的「重新登录」写回原来那条记录，不是新增一个账号；登录结果的 UID 或档位对不上就拒写，账号库一个字节不改。
+### 新增：切号包含切换文件（设置 → 切号与同步）
 
-### 2. 总览：每个账号还能撑多久，下一步先做什么
+账号切换时，除了上游已有的会话 / 设置 / 定时任务同步，还会**按账号切换你指定的本地文件**。
+典型用途：让不同账号使用各自独立的 WorkBuddy 客户端配置，例如：
 
-- **轮次条**：后台保活到底在不在跑、最近一轮是什么时候、这轮检查了几个、续期了几个；右侧给出扫描与续期频率，点「改频率 →」直达设置。
-- **汇总 pill**：需重登、7 天内到期、积分异常、共 N 个账号，恒按全库统计，点一下就是筛选。
-- **分组行列表**：分「需要处理」与「状态正常」两组，判据是**要不要你动手**——官方客户端正在用（别手动续，两边会互相作废）、live 明文暂时读不到（稍后自动重试）、你主动排除或设为「仅临期续期」的账号，都归「状态正常」，徽标与建议照常显示。每行两行信息（名称 / 档位 / 状态徽标 / 积分 / 到期时间，加上手动与后台的最近一次续期、上次切号、今日签到），只有异常行多一条建议行；徽标最多两个，其余折叠成「+N」。
-- **筛选与排序**：全部 / 只看要处理的 / 国内版 / 国际版，6 种排序（需处理优先、到期最近、最近活动、账号名、积分最高、最近添加）。
-- **只读页**：不改配置、不续期、不签到。单击行去账号页，`Ctrl` / `⌘` + 单击账号名精准跳到那张卡并高亮 2 秒。
-
-![账号总览：需重登、已吊销、已过期、7 天内到期、官方客户端在用与积分异常的账号，和每行的续期、切号、签到记录](docs/images/overview.png)
-
-### 3. 会话：换账号，会话跟着走
-
-WorkBuddy 原生项目可在「关联会话 → 项目同步」中复制到同档位账号。预览显示项目名称、指令、专家、技能和可复制的本机会话。首次可创建目标项目，也可指定已有项目。项目关联后，两端都可以作为以后同步的来源。切号弹窗的「项目复制/同步」与「关联会话」「复制会话」并列；选择项目并预览后，可勾选需要随项目复制的会话。项目会话只出现在项目同步入口，复制会话列表只列普通会话。关联会话主列表按 `sessions.project_id` 显示原生项目名：优先读客户端 `conversation-list.json` 的 `projectlist:v1`，再由 Shift 的项目关联基线补缺；都缺失时回退 space / cwd（显示「未归属项目」）。
-
-切到目标账号后，在 WorkBuddy 的「发现 → 项目」打开副本，检查「任务」和「项目配置」。已有的普通会话副本可以通过关联记录认领并归入目标项目。自建专家和技能使用 WorkBuddy 提供的定义包导入，导入结果以目标项目回读为准。解除已有的资源绑定需单独确认。协作成员、连接器授权、云端任务和项目网盘资产由 WorkBuddy 管理。
-
-把当前账号的会话带到另一个账号，有两种方式：
-
-- **复制**：生成新 id 的副本，源账号原样保留，云端归属目标账号——WorkBuddy、VS Code 插件与「新增关联会话」默认用的是这种方式。
-- **迁移**：直接改会话归属，源账号不再显示——CodeBuddy IDE 的切号弹窗用的是这种方式；「新增关联会话」里也可以逐条勾选迁移，勾了之后主按钮会改称「迁移并关联」。
-
-「新增关联会话」在提交前会把每条会话判成三档并逐条说明原因：**复用**（内容一致，只登记关联）、**新增**（目标侧没有，真复制一份）、**待核验**（同名同目录但内容已不同，默认不动，交给人判断）。
-
-复制过的会话会自动建立**关联**：同一会话在各账号里的副本归成一组，按客户端集中查看。
-
-- **同步**：只把来源账号的新增内容增量同步过去，也可以一次把多个待同步组安全快进——有分歧的组自动跳过并说明原因。单个目标失败只作用于该目标，不会中断整批。
-- **分歧**：成员行直接标出「共同 N 条 · 本份多 M 条」；分支成员可以点「查看差异」按需拉取逐条内容（单次最多 20 条、每条 500 字），再选择保留哪一份，统一到其他账号。正文有坏行时成员会标「部分损坏」，并给出合并与跳过计数。
-- **清理**：关联组支持批量删除；会话已被删除的失效组可以一键清理关联关系，不动账号里的内容。
-
-「新增关联会话」可以从会话树里勾选要复制的会话，顺带把来源账号的工作记忆（`MEMORY.md`）追加到目标账号——只补目标里没有的行，不覆盖已有内容。切号弹窗的「复制会话」还有一个选项：复制完成后，把本次新认领、且来源会话已归档的副本在目标侧一并标记为归档。
-
-会话正文有坏行时，不再整个会话都读不出来：会指出是哪个文件、第几行、多少字节，可以复制诊断；确认后跳过坏行继续复制，并在回执里逐行记账。
-
-![关联会话：5 个账号的共同旧版与两条独立更新分支，成员行标出共同条数、各自多出的条数与「部分损坏」的副本](docs/images/session-links-branches.png)
-
-### 4. 用量：积分什么时候到期，Token 花在哪
-
-- **积分到期**：自动查询每个账号的剩余积分与到期时间，7 天内到期高亮并标注「建议优先使用」。
-- **只刷积分 / 一起签到**：国内版主按钮是「签到并刷新」，右侧独立小箭头里有「仅刷新积分」——不触发签到、不占签到忙态；提示也拆开了，积分刷完立刻提示，签到整轮跑完再单独报结果，不必等按钮转完。
-- **积分统计**：汇总官方请求用量——总览、近 30 天趋势、账号消耗构成、按模型分类、请求明细与资源包明细（获取 / 到期精确到秒，进入「紧急窗口」即标红，默认 1 天、可调）。「更新于」只保留一个权威时间，静默轮询回来后页面立即认账；单次刷新失败保留旧数字并分级提示。多个账号一起刷新时，个别账号失败会在页头标出「部分账号官方用量未同步」，不会把失败账号的数字当成 0。
-- **Token 统计**：按来源（WorkBuddy 国内版 / 国际版、CodeBuddy IDE、CLI、VS Code、JetBrains）查看总量与趋势、缓存命中率与缓存占比、构成占比、活跃热力图、项目与模型 Top 10、会话排行。默认保留已删除会话的历史用量，可在设置里关闭并清空。
-- **导出与缓存**：两页都能导出 CSV 与 Excel；统计数据在启动时预热并在内存里复用，再次打开不必重新全量扫描，也可以随时手动刷新。批量刷新积分走并发池加随机抖动，账号多时明显更快，间隔与并发都能在「设置 → 请求节奏」里调。
-
-![积分统计：顶部「部分账号官方用量未同步（8/9）」黄条，下方是官方请求用量、每日趋势与账号消耗构成](docs/images/credit-statistics.png)
-
-![Token 统计：96M 总量、87.5% 缓存命中率与按来源汇总的趋势、构成](docs/images/token-statistics.png)
-
-### 5. 自动化：签到、旅行、续期、轮换、限额
-
-- **后台保活与续期**：按「闲置时长」或「到期临近」两个维度判断，出厂默认闲置 72 小时后才续一次。频率有四档（关闭 / 保守 72h / 标准 12h / 积极 4h），也可以只在临期时续期、按天分摊，或给个别账号设独立排除名单。官方客户端当前登着的账号会跳过自动续期，避免两边互相作废凭据；账号信息里也能对单个账号「立即续期」，直接看到新的到期时间。关闭保活只关后台轮次，手动「立即续期」始终可用。
-- **逾期提示**：到期没续上时，账号卡片、桌面托盘与系统通知都会提示（每账号 24 小时最多一条）；续期成功后自动消警。账号页的「续期当前档位」可以手动检查本档位全部账号，抢不到锁的会标「跳过」并给出原因。
-- **自动签到**：在设定时间段内为允许的账号核验签到并补签。
-- **派猫猫旅行**：按官方状态自动派发或领取奖励，开关即时生效（仅国内版）。
-- **CodeBuddy CLI 自动轮换**：后台把积分最紧迫的账号设为 CLI 默认账号；检测到有 CLI 会话在运行时会跳过本次切换并提示。
-- **限额监听**：合并本机日志与客户端 hook 信号，把「哪个账号的哪个模型被限流、官方给出的几点恢复」直接写在卡片上（紧凑模式也显示时刻，完整列表在悬浮提示里）；hook 可一键接入 / 卸载，IDE 与 VS Code 插件走本地日志扫描。只认**结构完整**的官方报错（带请求号、以报错开头、短文案），不会把正文里引用过这句话的回复当成真限流。
-
-### 6. 磁盘与桌面：清理、悬浮窗、外观
-
-**存储管理**把工具数据、客户端数据、会话资产包与回收站四类体积拆开算清，可以按分类或单个会话清理：先预览要删的内容再确认，删除先进回收站、可恢复，也能一键在文件夹中显示。客户端正在运行时，会话类清理会被锁定，不会删到正在写入的文件；在 WorkBuddy 里删掉的会话如果还留着正文或索引，会单独统计并支持只清残留、或清理已删除的数据库行。
-
-**会话悬浮窗**是桌面版自带的常驻悬浮栏，把 Codex、WorkBuddy、CodeBuddy IDE / VS Code 插件与 DSH（DeepSeek Harness）的任务状态集中到桌面：运行中、待确认、需要授权、已完成一眼可见，悬停看信息卡，点击回到对应的窗口或会话。DSH 走只读日志监听，不写它的任何文件。详见[会话悬浮窗文档](docs/companion.md)。
-
-外观支持浅色 / 深色 / 跟随系统，积分条可选主题蓝或绿橙红状态色，也可以隐藏不用的「关联会话」菜单、切换紧凑 / 宽松模式。
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/settings.png" alt="设置页：外观与交互、支持工具、凭据与权限（只读解密开、写解密关、平台探测可用）" /></td>
-    <td width="50%"><img src="docs/images/accounts-dark.png" alt="深色模式下的账号管理：正常、需重新登录、已确认吊销、企业配额与积分取数失败的账号同屏" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>设置：按节收纳，可搜索、可深链</sub></td>
-    <td align="center"><sub>深色模式：与浅色同一组账号状态</sub></td>
-  </tr>
-</table>
-
-## 更多能力
-
-| 能力 | 说明 |
-| --- | --- |
-| 设置跨账号同步 | 切换 WorkBuddy 账号并重启客户端时，把主题、外观资源、权限模式、提示音与语言同步到目标账号；覆盖前自动备份，备份失败则不写入 |
-| 定时任务搬运 | 切号时把能搬运的 WorkBuddy 定时任务复制到目标账号，原任务改为暂停；含技能、连接器或项目空间引用的任务只提示、不复制 |
-| 设置包 | 把签到、旅行、轮换、限额四份配置导出成一个 JSON 跨机搬运；导入前自动备份，任一字段不合法则整体拒绝 |
-| 从旧版导入关联 | 把上一代工具写下的关联组与基线一次性接管：先预览（可导入 / 已存在 / 冲突 / 进度不可恢复）再写入，两阶段提交，中途崩溃下次接着做，重复预览不会叠加 |
-| 恢复默认 | 设置项支持字段级与整卡恢复默认，也有「恢复所有设置」；执行前列出会变的字段，确认后才写 |
-| 诊断与修复 | 一键预览 / 导出诊断包（含脱敏的会话分歧摘要）；「未完成的写入」可查看与结束；同步记录损坏时可自助修复 |
-| 客户端路径 | 自动检测失败时可为四类客户端手动指定安装位置；手动值只存本机，不进设置包 |
-| 通知与日志 | 应用内提示存档最近 100 条；前端错误落盘，可在设置中打开日志目录 |
-| 开机自启 | 桌面版可设为登录时静默启动到托盘；开启保活时建议开启 |
-| 自动更新 | 从 GitHub Releases 检查新版本，整包更新经签名校验；侧栏版本号点一下就能检查 |
-| 权限检测 | macOS「App 管理 / 完全磁盘访问」授权的引导与检测 |
-
-## 支持的工具
-
-| 工具 | 账号切换 | 会话复制 | 自动关闭重开 | 自动轮换 | 悬浮窗监听 |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| WorkBuddy 国内版 | ✓ | ✓ | ✓ | — | ✓ |
-| WorkBuddy 国际版 | ✓ | ✓ | ✓ | — | ✓ |
-| CodeBuddy IDE（国内版 / 国际版） | ✓ | ✓ | ✓ | — | ✓ |
-| CodeBuddy CLI | ✓ | — | — | ✓ | — |
-| VS Code CodeBuddy 插件 | ✓ | ✓ | ✓ | — | ✓ |
-| JetBrains IDE 插件（IDE 全家桶 / Android Studio） | ✓ | ✓ ¹ | ✓ | — | — |
-
-✓ 表示支持，— 表示不支持。
-
-- 设置 →「支持工具」可以按客户端逐个开关入口（WorkBuddy 国内版与国际版是两个独立开关）；关掉后该端入口、状态轮询与相关数据视图一并隐藏，不影响账号库与其它端。
-- ¹ JetBrains 的会话复制入口在「关联会话 → 新增关联会话」，不在切号弹窗。
-- CodeBuddy CLI 切换时会先关闭正在运行的 CLI，当前会话会中断且不会自动重开；关闭前按程序名匹配（而不是按扩展名），不会把系统里其它带扩展名的进程当成 CLI，也不会因为读不到某个无关进程的信息就拦住整次切换；其余各端可以在客户端运行时自动完成切换。
-- CodeBuddy IDE 首次使用前需要手动打开并登录一次。
-- 会话悬浮窗另外支持 Codex 与 DSH（DeepSeek Harness，只读本地会话日志）；这两个不是账号型客户端，不参与账号切换。
-
-## 安装
-
-前往 [Releases](https://github.com/magicapple123/workbuddy-shift/releases/latest) 下载对应平台的安装包：
-
-| 平台 | 安装包 | 安装方式 |
-| --- | --- | --- |
-| macOS Apple Silicon（M 系列） | `workbuddy-shift_<版本>_aarch64.dmg` | 打开 DMG，把 `WorkBuddy Shift.app` 拖进「应用程序」 |
-| macOS Intel | `workbuddy-shift_<版本>_x86_64.dmg` | 同上 |
-| Windows x64 | `workbuddy-shift_<版本>_x64-setup.exe` | 运行安装程序，按提示完成 |
-| Linux x64 | `workbuddy-shift-linux-x86_64.deb` / `workbuddy-shift-linux-x86_64.AppImage` | Debian / Ubuntu 装 `.deb`；其他发行版给 AppImage 加执行权限后直接运行 |
-
-<details>
-<summary><strong>macOS 首次打开被拦下 / 切换账号提示无权限</strong></summary>
-
-首次启动若提示「无法验证开发者」，在 Finder 中按住 Control 点击应用并选择「打开」，或到「系统设置 → 隐私与安全性」选择「仍要打开」。
-
-仅当安装包来自上面的官方 Releases、系统仍提示「已损坏」时，再执行：
-
-```bash
-xattr -rd com.apple.quarantine "/Applications/WorkBuddy Shift.app"
+```
+C:\Users\YXuuan\.workbuddy\app\app-config.json
 ```
 
-切换账号需要写入 WorkBuddy 的认证文件，macOS 要求授权「App 管理」（或「完全磁盘访问」）：
+工作方式：
 
-1. 首次切换报「无权限」时，点「打开系统设置」；
-2. 优先在 **App 管理** 里打开 WorkBuddy Shift 的开关；没有这一项，就去 **完全磁盘访问** 把 WorkBuddy Shift 拖进带箭头的框；
-3. 授权后重启本应用生效；设置页的「权限检测」可以随时验证。
+1. 在「设置 → 切号与同步 → 切号包含切换文件」打开总开关，添加需要随账号切换的本地文件绝对路径；
+   每个路径可单独启用 / 停用或删除。桌面版可用文件选择器，WebUI 可手动粘贴路径。
+2. 建议首次启用后点「立即保存当前文件到当前账号」，为当前账号建立初始快照。
+3. 每次切号（包括未重启客户端的切换）会：
+   - 先把当前文件内容保存为**源账号**的快照（旧版本移入 `history/`，可回滚）；
+   - 再把**目标账号**的快照还原到该文件；
+   - 目标账号没有快照时，先把现场备份到 `backups/file-switch/conflicts/`，再删除该文件。
+4. 每个文件独立处理，单个文件失败不阻断切号；结果写入「上次结果」与 `file_switch_state.json`。
+5. 快照与备份位于 `<数据目录>/backups/file-switch/`，按「账号 uid + 绝对路径 SHA256」隔离，只存本机。
+   文件为原始字节（可能含敏感信息），请勿外传。
 
-</details>
+实现位置：
 
-### 第一次使用
+- 核心逻辑：`crates/wb-shift-core/src/modules/file_switch/`
+- 切号钩子：`crates/wb-shift-core/src/modules/switch/execute.rs`
+- 桌面命令：`src-tauri/src/commands/file_switch.rs`
+- WebUI 路由：`crates/wb-shift-server/src/api/handlers/file_switch.rs`
+- 设置页：`src/pages/settings/file-switch-card.tsx`
 
-1. 打开应用 → 点「OAuth 登录」（或「导入备份」导入已有的账号备份）。
-2. 在账号卡片上点切换图标，选择要切到哪个客户端；运行中的客户端会自动关闭并重启。
-3. 需要把当前会话带过去，就在弹窗里勾上「复制会话 / 迁移会话」再切换。
-4. 侧栏的「账号总览」「关联会话」「积分统计」「Token 统计」「存储管理」可以分别查看账号健康度、副本状态、用量明细与磁盘占用。
+### 构建与发布调整（fork 专用）
 
-### 从旧版升级：看到满屏「所有权待确认」怎么办
+- 手动 `workflow_dispatch` 构建关闭 updater 签名，只产出可安装的 NSIS / dmg / deb，不生成 `.sig` 与更新清单；
+- tag 构建在 fork 上同样跳过 updater 签名与 npm 发布，只产出安装包并创建 GitHub Release；
+- 上游的 UI、账号、会话、统计、同步等既有功能保持不变。
 
-从 0.6 / 0.7 及更早版本一路升级上来，或数据目录被重置过，打开账号页会看到所有账号都标着**所有权待确认**，顶部还有一条「迁移期：N 个账号当前不会自动续期」。这**不是登录失效，也不是账号或数据丢了**，按下面走即可。
+### 已删除（相对上游）
 
-**为什么会这样**：每次替账号续期前，本工具要先确认「这份凭据现在确实还归这台电脑管」。旧版本从来没记过这笔账，升级后这份记录是空的——不是某个账号的数据缺失，而是整份记录此前根本不存在，于是每个账号都待确认。
+- GitHub Pages 只读演示工作流 `.github/workflows/pages.yml`（上游名为「Deploy public demo to GitHub Pages」）；
+- 文档与首页中与 GitHub Pages 在线演示相关的链接和说明。
 
-**为什么迁移期一次续期请求都不发**：本机存的 refresh token 只是「上次使用时的副本」，官方客户端可能已经在别处把它换成了新的一代。拿旧副本去续期，轻则报错，重则让这一整个令牌家族作废，那个账号会在所有地方被强制退出。所以迁移期宁可停下等你确认一次，也不替你赌这一把——这是设计，不是故障。
+## 能力概览（继承自上游）
 
-**为什么「每个账号各一次」是最低限度**：确认只有两条路——① 你登录一次（OAuth），服务器发一份确定有效的新凭据；② 这个账号此刻正登在官方客户端里、且本机能读到明文。后者只对「当前登录的那一个」成立，所以剩余账号只能各登录一次。
+- 账号集中管理：WorkBuddy（国内 / 国际）、CodeBuddy IDE / CLI、VS Code 与 JetBrains 插件一键切换；
+- 会话复制与跨账号同步、关联会话分歧比较；
+- 积分到期提醒、官方请求用量与 Token 统计（CSV / Excel 导出）；
+- 后台保活与续期、自动签到、派猫猫旅行、CLI 自动轮换、限额监听；
+- 存储清理、会话悬浮窗、设置包导入导出与诊断工具。
 
-**怎么最快走完**：
+完整功能说明见上游项目文档，本 fork 不重复维护。
 
-1. 点顶部「迁移期：N 个账号」右侧的**「逐个处理（N）」**，展开待处理队列（账号名 + 状态 + 行内按钮）；
-2. 按队列一路走完，每登录成功一个，那一行就从队列里消失，进度直接显示在面板上；
-3. 卡片上的「重新登录」也可单独用，登录成功**立刻**生效，不必等下一次轮询。
+## 从源码构建
 
-两点提示：卡片上的「尝试安全交接」现在只在**本机 live 就是它、且凭据是明文可验证**时才出现——其余账号直接给「重新登录（OAuth）」，不会再让你点一个注定失败的按钮（以前那一版会）。另外**不要为此回退旧版本**：更早的版本写的是客户端旧的认证文件位置，新版客户端不读它，会出现「提示切号成功、账号其实没变」，反而更难排查。
-
-> 迁移期结束后不会再出现；之后新增的账号只要走过一次 OAuth，就长期有效。
-
-## 其它形态
-
-### npm / WebUI
-
-在浏览器里用，界面与桌面版一致：
-
-```bash
-npm i -g workbuddy-shift
-workbuddy-shift               # 启动本地服务并自动打开浏览器
-workbuddy-shift status        # 在终端查看当前账号
-workbuddy-shift accounts      # 账号列表（--json 便于脚本处理）
-workbuddy-shift credits       # 积分与到期时间
-```
-
-更多子命令（`limits`、`inspect`、`switch`）见 [命令行文档](docs/cli.md)。
-
-WebUI 不提供会话悬浮窗、开机自启与自动更新（桌面版专属）；自动签到、派猫猫旅行、自动轮换与后台保活由服务端后台执行，关掉网页后只要服务进程仍运行就会继续。后台保活启动后先扫一轮，之后每 15 分钟扫描一次，具体续不续期按档位、闲置时长与到期条件判断；同机桌面端与 WebUI server 共用文件锁，避免重复续期。支持 macOS（Apple Silicon / Intel）、Windows x64、Linux x64 与 Linux ARM64。npm 镜像同步可能延迟，安装不到最新版时可加 `--registry=https://registry.npmjs.org`。
-
-<details>
-<summary>npmjs 不可用时的备用渠道</summary>
-
-GitHub Packages 上有同号内容（仓库 →「Packages」）：
+需要 Node.js ≥ 20.19、pnpm ≥ 12、Rust 工具链（Windows 需 MSVC C++ Build Tools）。
 
 ```bash
-npm login --registry=https://npm.pkg.github.com   # 需要 GitHub token，至少 read:packages
-npm i -g @magicapple123/workbuddy-shift --registry=https://npm.pkg.github.com
+corepack enable pnpm
+pnpm install --frozen-lockfile
+pnpm run typecheck        # tsc strict
+pnpm test                 # vitest
+pnpm run build            # 前端生产构建
+pnpm run tauri build --bundles nsis     # Windows 安装包
 ```
 
-`npm login` 只写入 token，不建立 scope 映射，所以安装时要带 `--registry`。长期使用可以执行
-`npm config set @magicapple123:registry https://npm.pkg.github.com`，之后不必每次带。
-
-</details>
-
-### Docker
-
-适合 NAS / 家庭服务器长期在线：
-
-```bash
-docker run -d --name workbuddy-shift --restart unless-stopped \
-  -p 127.0.0.1:57910:57910 -v "$PWD/data:/data" \
-  -e TZ=Asia/Shanghai ghcr.io/magicapple123/workbuddy-shift:latest
-```
-
-仓库根目录也带 `docker-compose.yml`，`docker compose up -d` 即可。默认只监听宿主机 `127.0.0.1`；容器看不到宿主机进程，客户端相关功能需要额外挂载客户端目录。详见 [Docker 部署](docs/docker.md)。
+本地开发与测试细则见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)，常见问题见 [`docs/FAQ.md`](docs/FAQ.md)。
 
 ## 数据与安全
 
-- **只在本机读写**：账号库、统计与会话都在你自己的磁盘上；应用不提供云端账号，也不上传任何数据。
-- **写前先备份**：复制、同步、设置同步都会把目标位置的原件备份到唯一目录；备份失败就中止，目标一个字节都不改。
-- **删除可恢复**：清理先进回收站，恢复时若目标位置已有同名内容会拒绝覆盖。
-- **凭据默认只读解密**：需要写入时才开启「写操作解密」；加密信封的账号也能在内存中解密，用于签到、派猫猫旅行等写操作，但不会写回账号库或客户端登录态。
-- **凭据归属只记在本机**：每次替账号续期前核对「这份凭据是否还归这台电脑管」，记录写在本地 `credential-owner.json`；确认之前不发续期请求（见上面「从旧版升级」）。
-- **只认确凿的信号**：限流只按结构完整的官方报错入账，正文里引用过报错文案不会被当成真限流；宁可少显示，不可显示错的。
-- **更新包签名校验**：自动更新只接受通过签名校验的整包。
-- **本机偏好不出机**：客户端安装位置、请求节奏等只写本机（`client_paths.json` 与浏览器 / 桌面本地存储），不随设置包导出。
-
-发现安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要开公开 Issue。
-
-## 常见问题
-
-- Token 统计里的「缓存写入」为什么一直是 0？
-- 令牌能保活多久？为什么反复弹钥匙串？
-- 限额标记是从哪来的？为什么有时不显示？
-- 升级后满屏「所有权待确认」、切号也被拦住？（见上面「从旧版升级」一节）
-- 能从其它工具导出的号池 JSON 导入吗？导入旧版导出为什么没反应？
-- 删了会话，为什么 Token / 积分统计还在？
-- 复制之后「共消耗」为什么不是两边相加？
-- 为什么切号弹窗里 JetBrains 没有「复制会话」？
-- 为什么 A 账号的历史 Token 算到了 B 账号？
-- 能不能手动复制 jsonl 当副本？账号会不会被风控？
-- 点了 ✕ 应用为什么还在跑？任务管理器为什么「结束任务」杀不掉？
-- 安装/启动报拒绝访问、窗口白屏怎么办？
-
-以上问题都在 [docs/FAQ.md](docs/FAQ.md) 里有详细说明；遇到报错可以先用「设置 → 诊断与修复」导出诊断包，再带上它提 issue。白屏可先试 `--disable-gpu` 启动（见 FAQ）。
-
-## 开发
-
-<details>
-<summary>本地开发、测试与构建</summary>
-
-```bash
-corepack enable pnpm      # 或 npm i -g pnpm；版本由 package.json 的 packageManager 固定
-pnpm install              # 根目录一次装完根工程与 companion-ui
-pnpm run tauri dev        # 前端（Vite）+ 桌面壳；首次会构建内置悬浮窗资源
-pnpm run dev:demo         # 只跑前端演示模式（虚构数据，只读）
-
-pnpm run typecheck        # tsc strict
-pnpm run lint             # ESLint，warnings 上限 9（棘轮，新增即失败）
-pnpm test                 # 前端单元测试（vitest）
-pnpm run build            # 生产构建
-```
-
-贡献流程、提交前检查与 PR 要求见 [CONTRIBUTING.md](CONTRIBUTING.md)；Rust 侧检查与仓库级契约检查见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。工程约定与 AI / 人工协作入口见 [AGENTS.md](AGENTS.md)，分层与目录职责见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
-
-</details>
+账号库、快照与备份都保存在本机应用数据目录。切号文件快照是**明文原始字节**，
+与账号凭据、会话备份同样只落本机；请勿把 `backups/` 目录整体外传。
 
 ## 许可
 
-[MIT](./LICENSE)。基于 workbuddy-switch（MIT）二次开发，上游版权声明见 [NOTICE](./NOTICE)。
-
-版本更新记录见 [Releases](https://github.com/magicapple123/workbuddy-shift/releases)。
+[MIT](./LICENSE)。基于 workbuddy-switch（MIT）与 magicapple123/workbuddy-shift 二次开发，
+上游版权声明见 [`NOTICE`](./NOTICE)。
