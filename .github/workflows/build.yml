@@ -248,6 +248,14 @@ jobs:
             exit 1
           fi
           echo "build version: $VER"
+          # 手动试装（workflow_dispatch，未打 tag）：fork 仓库通常没有 updater 签名密钥，
+          # 关闭 updater 产物生成，只产出可安装的 NSIS / dmg / deb，跳过 .sig 校验与清单。
+          # tag 发布保持原样（MANUAL_UNSIGNED=false），签名口径完全不变。
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            sed -i 's/"createUpdaterArtifacts": true/"createUpdaterArtifacts": false/' src-tauri/tauri.conf.json
+            grep -n 'createUpdaterArtifacts' src-tauri/tauri.conf.json
+            echo "MANUAL_UNSIGNED=true（手动试装：跳过 updater 签名）"
+          fi
           BUNDLE_ROOT="target/${{ matrix.target }}/release/bundle"
           # cargo cache 会保留旧 NSIS/DMG/AppImage；不清理就会把 0.1.17 一类产物带进 Release。
           rm -rf "$BUNDLE_ROOT"
@@ -274,9 +282,12 @@ jobs:
                 exit 1
                 ;;
             esac
-            test -f "$SETUP_MATCHES.sig"
             cp "$SETUP_MATCHES" "dist-bin/workbuddy-shift_${VER}_x64-setup.exe"
-            cp "$SETUP_MATCHES.sig" "dist-bin/workbuddy-shift_${VER}_x64-setup.exe.sig"
+            # 手动试装无签名密钥：只拷安装包本体；tag 发布仍要求 .sig 存在并一起发布。
+            if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+              test -f "$SETUP_MATCHES.sig"
+              cp "$SETUP_MATCHES.sig" "dist-bin/workbuddy-shift_${VER}_x64-setup.exe.sig"
+            fi
           fi
           # updater 用的签名副本由下一步按 UPDATE_ARCHIVE_NAME 生成；这里只放用户直接下载的安装包。
           # Linux 的 deb/AppImage 由下方 updater 步骤按统一资产名复制，
@@ -298,7 +309,7 @@ jobs:
           fi
 
       - name: Generate updater manifest
-        if: matrix.update_arch != '' && vars.PUBLISH_APP != 'false'
+        if: github.event_name != 'workflow_dispatch' && matrix.update_arch != '' && vars.PUBLISH_APP != 'false'
         shell: bash
         env:
           UPDATE_OS: ${{ matrix.update_os }}
