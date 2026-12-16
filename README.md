@@ -21,12 +21,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 上游 | `https://github.com/magicapple123/workbuddy-shift`，基线版本 `0.10.8` |
-| 本 fork | `https://github.com/YXuuan/workbuddy-shift_fork`，内部构建版本 `0.10.9` |
-| 版本口径 | 对外 fork 版本标识 `0.10.8.1`（在上游 0.10.8 后加 `.1`） |
+| 本 fork | `https://github.com/YXuuan/workbuddy-shift_fork`，版本 `0.10.9` |
+| 版本口径 | `0.10.9` = 上游 `0.10.8` 之后的第一次 fork 修订（patch + 1） |
 | 数据兼容 | 沿用上游的账号库与更新数据结构；从上游升级不会丢失账号数据 |
-
-版本说明：`0.10.8.1` 不是合法 semver，Cargo 与 npm 都无法解析。因此构建产物内部统一使用
-`0.10.9`（patch + 1），对外发布的 fork 版本标识为 `0.10.8.1`，语义都是「上游 0.10.8 之后的第一次 fork 修订」。
 
 ## 本 fork 相对上游的改动
 
