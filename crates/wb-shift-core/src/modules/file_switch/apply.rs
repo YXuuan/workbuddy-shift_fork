@@ -408,8 +408,22 @@ fn unique_dir(parent: &Path, base: &str) -> Result<PathBuf, String> {
 }
 
 fn combine_status(capture: &Value, restore: &Value) -> &'static str {
-    let of = |report: &Value| report.get("status").and_then(Value::as_str).unwrap_or("failed");
-    let (capture, restore) = (of(capture), of(restore));
+    // 必须映射成静态字面量：直接返回 `as_str()` 的借用会把闭包参数的生命周期
+    // 泄漏到返回值，触发 `lifetime may not live long enough`。
+    fn status_of(report: &Value) -> &'static str {
+        match report.get("status").and_then(Value::as_str) {
+            Some("saved") => "saved",
+            Some("restored") => "restored",
+            Some("removed") => "removed",
+            Some("unchanged") => "unchanged",
+            Some("skipped") => "skipped",
+            Some("failed") => "failed",
+            Some("partial") => "partial",
+            Some("synced") => "synced",
+            _ => "failed",
+        }
+    }
+    let (capture, restore) = (status_of(capture), status_of(restore));
     if capture == "failed" || restore == "failed" {
         return if capture == "saved" || restore == "restored" || restore == "removed" {
             "partial"
